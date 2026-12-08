@@ -283,9 +283,20 @@ svg { width: 18px; height: 18px; flex: none; }
 .team-numbers small { color: #aba5bd; font-size: 10px; white-space: nowrap; }
 .section-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .panel-title .artifact-icon { color: var(--gold); }
-.artifact-track { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin: 13px 0 10px; }
-.artifact-track i { height: 24px; display: grid; place-items: center; border: 1px solid #302c3a; border-radius: 4px; color: #51495e; background: #191823; }
-.artifact-track i::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 1px; transform: rotate(45deg); }
+.artifact-track { display: flex; flex-direction: column-reverse; gap: 4px; margin: 12px 0; }
+.artifact-tier { display: flex; justify-content: center; gap: 5px; }
+.artifact-track i {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 21px;
+  border: 1px solid #302c3a;
+  border-radius: 4px;
+  color: #51495e;
+  background: #191823;
+  transition: color .22s, background-color .22s, border-color .22s;
+}
+.artifact-track i::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 1px; transform: rotate(45deg); transition: background-color .22s, box-shadow .22s; }
 .artifact-track i.remaining { color: var(--gold); background: #d4972c14; border-color: #966e3d55; }
 .artifact-track i.remaining::before { background: #f9b855; box-shadow: 0 0 7px #eaa84975; }
 .artifact-panel p { font-size: 12px; }

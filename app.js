@@ -33,6 +33,7 @@ const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
 const newForm = byId('new-form');
 const skipButton = byId('skip-button');
+const artifactSlots = byId('artifact-track').querySelectorAll('i');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 let state = newGame();
@@ -163,8 +164,7 @@ function renderSidebar() {
   const remaining = Object.keys(state.artifacts).length;
   byId('artifact-count').textContent = `${remaining} / 8`;
   byId('artifact-count').setAttribute('aria-label', `На поле осталось ${remaining} из 8 артефактов`);
-  byId('artifact-track').innerHTML = Array.from({ length: 8 }, (_, i) =>
-    `<i class="${i < remaining ? 'remaining' : ''}"></i>`).join('');
+  artifactSlots.forEach((slot, index) => slot.classList.toggle('remaining', index < remaining));
 }
 
 function renderLog() {
