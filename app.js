@@ -1,5 +1,5 @@
 import {
-  act, actionsFor, allActions, BONUSES, botAction, coordinate,
+  act, actionsFor, allActions, botAction, coordinate,
   newGame, robotAt, SIZE, skipBonus, TEAMS,
 } from './game.js';
 
@@ -7,10 +7,7 @@ const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
   book: '<path d="M12 6a6 6 0 0 0-5-2H3v14h4a6 6 0 0 1 5 2 6 6 0 0 1 5-2h4V4h-4a6 6 0 0 0-5 2Zm0 0v14"/>',
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
-  users: '<circle cx="9" cy="8" r="3"/><path d="M3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1M16 5a3 3 0 0 1 0 6m5 8v-1a4 4 0 0 0-3-4"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
-  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18"/>',
-  activity: '<path d="M2 12h5l3-7 4 14 3-7h5"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/>',
   relic: '<path d="m12 2 8 10-8 10-8-10 8-10Z"/><path d="m12 6 4.5 6-4.5 6-4.5-6 4.5-6Z"/>',
   log: '<path d="M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01"/>',
@@ -28,7 +25,9 @@ const effects = byId('effects');
 const resultPanel = byId('result');
 const turnPanel = byId('turn-panel');
 const battleLog = byId('battle-log');
-const notice = byId('notice');
+const logDialog = byId('log-dialog');
+const menuDialog = byId('menu-dialog');
+const menuButton = byId('menu-button');
 const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
 const newForm = byId('new-form');
@@ -43,7 +42,6 @@ let selected = null;
 let locked = false;
 let generation = 0;
 let botTimer;
-let noticeTimer;
 let log = [];
 let focusedIndex = 5;
 
@@ -101,6 +99,7 @@ function renderBoard() {
   const inputAllowed = !locked && !botTurn() && !state.result;
   const options = new Map(inputAllowed ? actionsFor(state, selected).map(action => [action.to, action.kind]) : []);
   const available = new Set(inputAllowed ? allActions(state).map(action => action.id) : []);
+  const last = log.find(entry => entry.to !== undefined);
   for (const [index, cell] of cells.entries()) {
     const robot = robotAt(state, index);
     const artifact = Object.hasOwn(state.artifacts, index);
@@ -114,6 +113,8 @@ function renderBoard() {
     cell.classList.toggle('valid', Boolean(action));
     cell.classList.toggle('attack-cell', action === 'attack');
     cell.classList.toggle('relic-cell', artifact);
+    cell.classList.toggle('last-from', index === last?.from);
+    cell.classList.toggle('last-to', index === last?.to);
     const labels = [coordinate(index)];
     if (robot) labels.push(`${TEAMS[robot.team].name}, робот ${robot.id.split('-')[1]}`);
     if (artifact) labels.push('артефакт');
@@ -130,47 +131,81 @@ function pluralPoints(score) {
   return `${score} ${score >= 2 && score <= 4 ? 'очка' : 'очков'}`;
 }
 
-function renderSidebar() {
+const resultReasons = {
+  draw: 'У отрядов нет доступных действий.',
+  elimination: 'Вражеский отряд уничтожен.',
+  artifacts: 'Последний артефакт собран.',
+};
+
+function resultTitle(result) {
+  return result.winner ? `Победа отряда «${TEAMS[result.winner].name}»` : 'Ничья';
+}
+
+function renderTurn(blocked = null) {
   const { turn, turnNumber, result, bonus } = state;
-  const team = TEAMS[turn];
   turnPanel.className = `panel turn-panel ${result?.reason === 'draw' ? 'neutral' : turn}`;
-  byId('turn-label').textContent = result ? 'ПАРТИЯ ОКОНЧЕНА' : `ХОД ${String(turnNumber).padStart(2, '0')}${bonus ? ' / БОНУС' : ''}`;
-  byId('turn-title').textContent = result?.reason === 'draw' ? 'Ничья' : team.name;
-  let hint = `Выберите ${turn === 'blue' ? 'синего' : 'красного'} робота на поле.`;
-  if (selected) hint = 'Выберите подсвеченную клетку.';
-  if (bonus) hint = BONUSES[bonus.kind].description;
-  if (botTurn()) hint = 'Бот выбирает действие…';
-  if (result) {
-    hint = {
-      draw: 'У отрядов нет доступных действий.',
-      elimination: 'Вражеский отряд уничтожен.',
-      artifacts: 'Последний артефакт собран.',
-    }[result.reason];
+  byId('turn-label').textContent = result ? 'Партия окончена' :
+    `Ход ${String(turnNumber).padStart(2, '0')} · ${TEAMS[turn].name}`;
+  let title = 'Выберите робота';
+  let hint = '';
+  if (selected) {
+    const cell = coordinate(state.robots.find(robot => robot.id === selected).index);
+    const kinds = new Set(actionsFor(state, selected).map(action => action.kind));
+    if (bonus?.kind === 'move') title = `Ещё шаг с ${cell}`;
+    else if (bonus?.kind === 'attack') title = `Выстрел с ${cell}`;
+    else if (!kinds.has('attack')) title = `Шаг с ${cell}`;
+    else if (!kinds.has('move')) title = `Атака с ${cell}`;
+    else title = `${cell} · шаг или атака`;
   }
+  if (blocked !== null) {
+    title = `${coordinate(blocked)} · нет хода`;
+    hint = 'Выберите другого робота.';
+  }
+  if (botTurn()) title = 'Бот выбирает действие…';
+  if (result) {
+    title = resultTitle(result);
+    hint = resultReasons[result.reason];
+  }
+  byId('turn-title').textContent = title;
   byId('turn-hint').textContent = hint;
+  byId('turn-hint').hidden = !hint;
   skipButton.hidden = !bonus || botTurn() || Boolean(result);
   skipButton.disabled = locked;
+}
 
+function renderSummary() {
   byId('teams').innerHTML = Object.entries(TEAMS).map(([id, details]) => {
     const alive = state.robots.filter(robot => robot.team === id).length;
-    const segments = Array.from({ length: 8 }, (_, i) => `<i class="${i < alive ? 'alive' : ''}"></i>`).join('');
-    return `<div class="team-line ${id}${id === turn && !result ? ' current' : ''}">
-      <div class="avatar">${sprite(id)}</div>
-      <div><strong class="team-name">${details.name}</strong><div class="team-segments" aria-hidden="true">${segments}</div></div>
-      <div class="team-numbers"><strong aria-label="Роботов: ${alive} из 8">${alive}<span> / 8</span></strong><small title="Артефактов собрано: ${state.collected[id]}">${pluralPoints(state.scores[id])}</small></div>
-    </div>`;
+    return `<tr class="${id}${id === state.turn && !state.result ? ' current' : ''}">
+      <th scope="row">${details.name}</th><td>${alive}</td><td>${state.collected[id]}</td><td>${state.scores[id]}</td>
+    </tr>`;
   }).join('');
 
-  const remaining = Object.keys(state.artifacts).length;
-  byId('artifact-count').textContent = `${remaining} / 8`;
-  byId('artifact-count').setAttribute('aria-label', `На поле осталось ${remaining} из 8 артефактов`);
-  artifactSlots.forEach((slot, index) => slot.classList.toggle('remaining', index < remaining));
+  const remaining = Object.keys(state.artifacts);
+  byId('artifact-count').textContent = `${remaining.length} / ${artifactSlots.length}`;
+  byId('artifact-count').setAttribute('aria-label', `На поле осталось ${remaining.length} из ${artifactSlots.length} артефактов`);
+  artifactSlots.forEach((slot, index) => slot.classList.toggle('remaining', index < remaining.length));
+  byId('match-goal').textContent = remaining.length === 1 && !state.result
+    ? `Последний артефакт на ${coordinate(Number(remaining[0]))}. Взятие принесёт победу.`
+    : 'Заберите последний артефакт или уничтожьте вражеский отряд.';
+}
+
+function eventContent(entry) {
+  return `<strong class="${entry.team ?? ''}">${entry.title}</strong>${entry.detail ? `<span>${entry.detail}</span>` : ''}`;
+}
+
+function eventRow(entry) {
+  return `<li><span class="event-turn">${entry.turn ? String(entry.turn).padStart(2, '0') : ''}</span><div>${eventContent(entry)}</div></li>`;
 }
 
 function renderLog() {
-  byId('log-count').textContent = String(log.length).padStart(2, '0');
-  battleLog.innerHTML = log.map(entry => `<li><span class="${entry.team ?? ''}">${icon(entry.icon)}</span><div>${entry.text}</div></li>`).join('');
-  battleLog.scrollTop = 0;
+  byId('latest-event').innerHTML = eventContent(log[0]);
+  byId('recent-events').innerHTML = log.slice(1, 3).map(eventRow).join('');
+  if (logDialog.open) renderHistory();
+}
+
+function renderHistory() {
+  battleLog.innerHTML = log.map(eventRow).join('');
 }
 
 function renderResult() {
@@ -180,23 +215,17 @@ function renderResult() {
   if (!result) return;
   const card = document.createElement('div');
   card.className = `result-card ${result.winner ?? ''}`;
-  const headline = result.winner ? `Победа отряда «${TEAMS[result.winner].name}»` : 'Ничья';
-  card.innerHTML = `${icon('trophy')}<h2>${headline}</h2><p>${byId('turn-hint').textContent}</p>
+  const headline = resultTitle(result);
+  card.innerHTML = `${icon('trophy')}<h2>${headline}</h2><p>${resultReasons[result.reason]}</p>
     <button class="button button-primary" type="button">Новая игра</button><button class="button button-ghost" type="button">Осмотреть поле</button>`;
   const [restart, view] = card.querySelectorAll('button');
   restart.addEventListener('click', openNew);
   view.addEventListener('click', () => {
     resultPanel.hidden = true;
-    byId('new-button').focus();
+    byId('turn-title').focus({ preventScroll: true });
   });
   resultPanel.append(card);
   if (!document.querySelector('dialog[open]')) restart.focus({ preventScroll: true });
-}
-
-function announce(text) {
-  clearTimeout(noticeTimer);
-  notice.textContent = text;
-  if (text) noticeTimer = setTimeout(() => { notice.textContent = ''; }, 2500);
 }
 
 function animate(event) {
@@ -250,18 +279,22 @@ function animate(event) {
   setTimeout(() => nodes.forEach(node => node.remove()), reducedMotion.matches ? 0 : 765);
 }
 
-function recordAction(event) {
-  const { kind, from, to, team, artifact, bonusUnavailable } = event;
-  const teamName = `«${TEAMS[team].name}»`;
-  const entry = kind === 'attack'
-    ? `${teamName} уничтожает робота на <strong>${coordinate(to)}</strong>.`
-    : `${teamName} перемещается с <strong>${coordinate(from)}</strong> на <strong>${coordinate(to)}</strong>.`;
+function recordAction(event, turn, wasBonus) {
+  const { kind, from, to, target, team, artifact, bonusUnavailable } = event;
+  const title = `${TEAMS[team].name} · ${coordinate(from)} → ${coordinate(to)}`;
+  const details = [];
+  if (kind === 'attack') details.push(`Робот отряда «${TEAMS[target.team].name}» уничтожен`);
   if (artifact) {
-    const note = bonusUnavailable ? ' Бонусное действие недоступно.' : '';
-    log.unshift({ team, icon: 'relic', text: `${teamName}, <strong>${coordinate(to)}</strong> — ${BONUSES[artifact].name.toLowerCase()}.${note}` });
-  } else {
-    log.unshift({ team, icon: kind === 'attack' ? 'target' : 'arrow', text: entry });
+    const reward = artifact === 'point' ? 2 : 1;
+    details.push(`+${pluralPoints(reward)}`);
+    if (artifact !== 'point' && !state.result) {
+      const action = artifact === 'move' ? 'Шаг' : 'Выстрел';
+      details.push(bonusUnavailable ? `${action} недоступен` :
+        artifact === 'move' ? 'ещё шаг' : 'ещё выстрел');
+    }
   }
+  if (wasBonus) details.push(kind === 'attack' ? 'Бонусный выстрел' : 'Бонусный шаг');
+  log.unshift({ team, turn, from, to, title, detail: details.join(' · ') });
 }
 
 function scheduleBot() {
@@ -280,6 +313,7 @@ function perform(id, to) {
   if (!update) return;
   const currentGame = generation;
   const keyboardOnBoard = board.contains(document.activeElement);
+  const { turnNumber, bonus } = state;
   state = update.state;
   const { event } = update;
   selected = state.bonus?.id ?? null;
@@ -292,14 +326,11 @@ function perform(id, to) {
   setTimeout(() => {
     if (currentGame !== generation) return;
     locked = false;
-    recordAction(event);
+    recordAction(event, turnNumber, Boolean(bonus));
     renderBoard();
-    renderSidebar();
+    renderTurn();
+    renderSummary();
     renderLog();
-    if (event.artifact) {
-      const name = BONUSES[event.artifact].name;
-      announce(event.bonusUnavailable ? `${name}. Бонусное действие недоступно.` : name);
-    }
     if (state.result) renderResult();
     scheduleBot();
   }, reducedMotion.matches ? 0 : event.kind === 'attack' ? 350 : 248);
@@ -315,9 +346,15 @@ function clickCell(index) {
   if (state.bonus) return;
   const robot = robotAt(state, index);
   if (robot?.id === selected || !robot) selected = null;
-  else if (robot.team === state.turn && actionsFor(state, robot.id).length) selected = robot.id;
+  else if (robot.team === state.turn) {
+    const canMove = actionsFor(state, robot.id).length > 0;
+    selected = canMove ? robot.id : null;
+    renderBoard();
+    renderTurn(canMove ? null : index);
+    return;
+  }
   renderBoard();
-  renderSidebar();
+  renderTurn();
 }
 
 board.addEventListener('click', event => {
@@ -335,7 +372,7 @@ board.addEventListener('keydown', event => {
   if (event.key === 'Escape' && selected && !state.bonus && !locked) {
     selected = null;
     renderBoard();
-    renderSidebar();
+    renderTurn();
     return;
   }
   const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -SIZE, ArrowDown: SIZE };
@@ -348,11 +385,12 @@ board.addEventListener('keydown', event => {
 
 skipButton.addEventListener('click', () => {
   if (locked || !state.bonus || botTurn()) return;
-  log.unshift({ team: state.turn, icon: 'arrow', text: `«${TEAMS[state.turn].name}» пропускает бонусное действие.` });
+  log.unshift({ team: state.turn, turn: state.turnNumber, title: `${TEAMS[state.turn].name} · бонус пропущен` });
   state = skipBonus(state);
   selected = null;
   renderBoard();
-  renderSidebar();
+  renderTurn();
+  renderSummary();
   renderLog();
   renderResult();
   if (!state.result) cells[focusedIndex].focus({ preventScroll: true });
@@ -363,12 +401,24 @@ function openNew() {
   newForm.elements.mode.value = mode;
   newDialog.showModal();
 }
-byId('rules-button').addEventListener('click', () => rulesDialog.showModal());
-byId('new-button').addEventListener('click', openNew);
-byId('mode-button').addEventListener('click', openNew);
+menuButton.addEventListener('click', () => menuDialog.showModal());
+byId('rules-button').addEventListener('click', () => {
+  menuDialog.close();
+  rulesDialog.showModal();
+});
+byId('new-button').addEventListener('click', () => {
+  menuDialog.close();
+  openNew();
+});
+byId('log-button').addEventListener('click', () => {
+  renderHistory();
+  logDialog.showModal();
+  battleLog.scrollTop = 0;
+});
 byId('cancel-new').addEventListener('click', () => newDialog.close());
-rulesDialog.addEventListener('close', scheduleBot);
-newDialog.addEventListener('close', scheduleBot);
+for (const dialog of [rulesDialog, newDialog, menuDialog, logDialog]) {
+  dialog.addEventListener('close', scheduleBot);
+}
 newForm.addEventListener('submit', event => {
   event.preventDefault();
   mode = newForm.elements.mode.value;
@@ -382,16 +432,16 @@ newForm.addEventListener('submit', event => {
 function start(first) {
   generation++;
   clearTimeout(botTimer);
-  announce('');
   state = newGame(first);
   focusedIndex = first === 'blue' ? 5 : 40;
   locked = false;
   selected = null;
-  log = [{ icon: 'grid', text: 'Команды заняли стартовые позиции.' }];
+  log = [{ title: 'Партия началась' }];
   effects.replaceChildren();
   populateObjects();
   renderBoard();
-  renderSidebar();
+  renderTurn();
+  renderSummary();
   renderLog();
   renderResult();
 }

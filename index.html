@@ -12,74 +12,82 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="identity"><span class="brand-mark" data-icon="brand"></span> СЕКТОР<span class="brand-number">64</span></div>
-      <nav class="top-actions" aria-label="Меню игры">
-        <button id="rules-button" class="button button-ghost"><span data-icon="book"></span> Правила</button>
-        <button id="new-button" class="button button-primary"><span data-icon="reset"></span> Новая игра</button>
-      </nav>
+      <div class="top-actions">
+        <span id="mode-label">Два игрока</span>
+        <button id="menu-button" class="button button-ghost" aria-haspopup="dialog">Меню <span data-icon="chevron"></span></button>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
-    <div class="heading">
-      <div>
-        <h1>Поле боя<span>.</span></h1>
-        <p>Пошаговая тактика с боевыми роботами</p>
+  <main class="shell game-layout" aria-label="Поле боя">
+    <section id="turn-panel" class="panel turn-panel blue" aria-label="Текущий ход">
+      <div role="status" aria-atomic="true">
+        <p class="turn-meta"><span id="turn-label">Ход 01 · Кобальт</span></p>
+        <h1 id="turn-title" tabindex="-1">Выберите робота</h1>
+        <p id="turn-hint" hidden></p>
       </div>
-      <button id="mode-button" class="mode-button"><span data-icon="users"></span><span id="mode-label">Два игрока</span><span data-icon="chevron"></span></button>
-    </div>
-    <div class="game-layout">
-      <section class="panel board-panel" aria-label="Игровое поле">
-        <div class="board-toolbar">
-          <div class="board-label"><span data-icon="grid"></span> Игровое поле</div>
-          <div class="board-size">8 <span>×</span> 8</div>
-        </div>
-        <div class="board-frame">
-          <div class="col-labels" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
-          <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
-          <div class="board-area">
-            <div id="board" class="board" aria-label="Доска 8 на 8"></div>
-            <div id="objects" class="objects" aria-hidden="true"></div>
-            <div id="effects" class="effects" aria-hidden="true"></div>
-            <div id="result" class="result" hidden></div>
-          </div>
-        </div>
-        <div class="board-legend">
-          <span><i class="legend-move"></i> Шаг</span>
-          <span><i class="legend-attack" data-icon="target"></i> Атака</span>
-          <span><i class="legend-relic"></i> Артефакт</span>
-        </div>
-      </section>
+      <button id="skip-button" class="button button-ghost skip-button" aria-label="Пропустить бонус" hidden>Пропустить</button>
+    </section>
 
-      <aside class="sidebar" aria-label="Состояние партии">
-        <section id="turn-panel" class="panel turn-panel blue" aria-live="polite">
-          <div class="turn-meta"><span><i></i><span id="turn-label">ХОД 01</span></span><span data-icon="activity"></span></div>
-          <h2 id="turn-title">Кобальт</h2>
-          <p id="turn-hint">Выберите синего робота на поле.</p>
-          <button id="skip-button" class="button button-ghost skip-button" hidden>Пропустить бонус <span data-icon="arrow"></span></button>
-        </section>
-
-        <section class="panel teams-panel">
-          <h2 class="panel-title"><span data-icon="users"></span> Отряды</h2>
-          <div id="teams"></div>
-        </section>
-
-        <section class="panel artifact-panel">
-          <div class="section-header"><h2 class="panel-title"><span class="artifact-icon" data-icon="relic"></span> Артефакты</h2><span id="artifact-count" class="section-count"></span></div>
+    <section class="panel summary-panel" aria-label="Состояние партии">
+      <div class="summary-numbers">
+        <table class="team-table" aria-label="Показатели отрядов">
+          <thead><tr><th scope="col">Отряд</th><th scope="col">Роботы</th><th scope="col">Собрано</th><th scope="col">Очки</th></tr></thead>
+          <tbody id="teams"></tbody>
+        </table>
+        <div class="artifact-panel">
+          <span>На поле</span>
+          <strong id="artifact-count"></strong>
           <div id="artifact-track" class="artifact-track" aria-hidden="true">
             <div class="artifact-tier"><i></i><i></i><i></i><i></i></div>
             <div class="artifact-tier"><i></i><i></i><i></i></div>
             <div class="artifact-tier"><i></i></div>
           </div>
-          <p>Заберите последний артефакт или уничтожьте вражеский отряд.</p>
-        </section>
+        </div>
+      </div>
+      <p id="match-goal" class="match-goal">Заберите последний артефакт или уничтожьте вражеский отряд.</p>
+    </section>
 
-        <section class="panel log-panel">
-          <div class="section-header"><h2 class="panel-title"><span data-icon="log"></span> Журнал боя</h2><span id="log-count" class="section-count"></span></div>
-          <ol id="battle-log" aria-label="Последние события"></ol>
-        </section>
-      </aside>
-    </div>
+    <section class="panel board-panel" aria-label="Игровое поле">
+      <div class="board-frame">
+        <div class="col-labels" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
+        <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+        <div class="board-area">
+          <div id="board" class="board" aria-label="Доска 8 на 8"></div>
+          <div id="objects" class="objects" aria-hidden="true"></div>
+          <div id="effects" class="effects" aria-hidden="true"></div>
+          <div id="result" class="result" hidden></div>
+        </div>
+      </div>
+      <div class="board-legend">
+        <span><i class="legend-move"></i> Шаг</span>
+        <span><i class="legend-attack" data-icon="target"></i> Атака</span>
+        <span><i class="legend-relic"></i> Артефакт</span>
+      </div>
+    </section>
+
+    <section class="panel log-panel" aria-labelledby="latest-title">
+      <div class="log-header">
+        <h2 id="latest-title">Последнее действие</h2>
+        <button id="log-button" class="button button-ghost" aria-haspopup="dialog">Журнал <span data-icon="log"></span></button>
+      </div>
+      <div id="latest-event" role="status" aria-atomic="true"></div>
+      <ol id="recent-events" class="event-list" aria-label="Предыдущие действия"></ol>
+    </section>
   </main>
+
+  <dialog id="menu-dialog" aria-labelledby="menu-title">
+    <div class="dialog-heading"><h2 id="menu-title">Меню игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <div class="menu-actions">
+      <button id="rules-button" class="button button-ghost"><span data-icon="book"></span> Правила</button>
+      <button id="new-button" class="button button-primary"><span data-icon="reset"></span> Новая игра</button>
+    </div>
+  </dialog>
+
+  <dialog id="log-dialog" aria-labelledby="log-title">
+    <div class="dialog-heading"><h2 id="log-title">Журнал боя</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <ol id="battle-log" class="event-list" aria-label="История партии" tabindex="0"></ol>
+  </dialog>
 
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading"><h2 id="rules-title">Правила игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
@@ -130,6 +138,5 @@
       <div class="dialog-actions"><button type="button" class="button button-ghost" id="cancel-new">Отмена</button><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
     </form>
   </dialog>
-  <div id="notice" class="notice" role="status"></div>
 </body>
 </html>
