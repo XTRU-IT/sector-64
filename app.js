@@ -1,7 +1,8 @@
 import {
-  act, actionsFor, allActions, botAction, coordinate,
+  act, actionsFor, allActions, coordinate, positionKey, publicPosition,
   newGame, robotAt, SIZE, skipBonus, TEAMS,
-} from './game.js';
+} from './rules.js';
+import { botAction } from './bot.js';
 
 const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
@@ -42,6 +43,11 @@ let selected = null;
 let locked = false;
 let generation = 0;
 let botTimer;
+let botWorker;
+let workerUnavailable = false;
+let pendingBot = null;
+let botRequest = 0;
+const recentPositions = [];
 let log = [];
 let focusedIndex = 5;
 
@@ -297,14 +303,60 @@ function recordAction(event, turn, wasBonus) {
   log.unshift({ team, turn, from, to, title, detail: details.join(' · ') });
 }
 
+function rememberPosition() {
+  if (mode !== 'bot') return;
+  recentPositions.push(positionKey(state));
+  if (recentPositions.length > 32) recentPositions.shift();
+}
+
+function botCanAct() {
+  return !locked && botTurn() && !document.querySelector('dialog[open]');
+}
+
+function receiveBotMove(id, action) {
+  if (pendingBot?.id !== id) return;
+  const samePosition = pendingBot.position === state;
+  pendingBot = null;
+  if (!samePosition || !action || !botCanAct()) return;
+  if (action.kind === 'skip') passBonus();
+  else perform(action.id, action.to);
+}
+
+function useBotFallback() {
+  botWorker?.terminate();
+  botWorker = null;
+  workerUnavailable = true;
+  if (!pendingBot) return;
+  const { id, position } = pendingBot;
+  if (position !== state || !botCanAct()) { pendingBot = null; return; }
+  const action = botAction(publicPosition(position), Math.random, { recentPositions, timeMs: 90 });
+  receiveBotMove(id, action);
+}
+
+function requestBotMove() {
+  if (!botCanAct() || pendingBot?.position === state) return;
+  const id = ++botRequest;
+  pendingBot = { id, position: state };
+  if (workerUnavailable) { useBotFallback(); return; }
+  try {
+    if (!botWorker) {
+      const worker = new Worker(new URL('./bot-worker.js', import.meta.url), { type: 'module' });
+      botWorker = worker;
+      worker.onmessage = ({ data }) => receiveBotMove(data.id, data.action);
+      worker.onerror = event => {
+        event.preventDefault();
+        if (worker === botWorker) useBotFallback();
+      };
+    }
+    botWorker.postMessage({ id, position: publicPosition(state), recentPositions });
+  } catch {
+    useBotFallback();
+  }
+}
+
 function scheduleBot() {
   clearTimeout(botTimer);
-  if (locked || !botTurn() || document.querySelector('dialog[open]')) return;
-  botTimer = setTimeout(() => {
-    if (locked || !botTurn() || document.querySelector('dialog[open]')) return;
-    const action = botAction(state);
-    if (action) perform(action.id, action.to);
-  }, reducedMotion.matches ? 160 : 510);
+  if (botCanAct()) botTimer = setTimeout(requestBotMove, reducedMotion.matches ? 100 : 300);
 }
 
 function perform(id, to) {
@@ -315,6 +367,7 @@ function perform(id, to) {
   const keyboardOnBoard = board.contains(document.activeElement);
   const { turnNumber, bonus } = state;
   state = update.state;
+  rememberPosition();
   const { event } = update;
   selected = state.bonus?.id ?? null;
   focusedIndex = to;
@@ -383,18 +436,24 @@ board.addEventListener('keydown', event => {
   cells[index + offset]?.focus();
 });
 
-skipButton.addEventListener('click', () => {
-  if (locked || !state.bonus || botTurn()) return;
+function passBonus() {
+  if (locked || !state.bonus || state.result) return;
+  const human = !botTurn();
   log.unshift({ team: state.turn, turn: state.turnNumber, title: `${TEAMS[state.turn].name} · бонус пропущен` });
   state = skipBonus(state);
+  rememberPosition();
   selected = null;
   renderBoard();
   renderTurn();
   renderSummary();
   renderLog();
   renderResult();
-  if (!state.result) cells[focusedIndex].focus({ preventScroll: true });
+  if (human && !state.result) cells[focusedIndex].focus({ preventScroll: true });
   scheduleBot();
+}
+
+skipButton.addEventListener('click', () => {
+  if (!botTurn()) passBonus();
 });
 
 function openNew() {
@@ -432,7 +491,12 @@ newForm.addEventListener('submit', event => {
 function start(first) {
   generation++;
   clearTimeout(botTimer);
+  pendingBot = null;
+  botWorker?.terminate();
+  botWorker = null;
   state = newGame(first);
+  recentPositions.length = 0;
+  rememberPosition();
   focusedIndex = first === 'blue' ? 5 : 40;
   locked = false;
   selected = null;
