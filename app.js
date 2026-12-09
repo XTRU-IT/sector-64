@@ -1,20 +1,18 @@
 import {
   act, actionsFor, allActions, coordinate, positionKey, publicPosition,
-  newGame, robotAt, SIZE, skipBonus, TEAMS,
+  BASES, newGame, robotAt, SIZE, skipBonus, TEAMS, trophyValue,
 } from './rules.js';
 import { botAction } from './bot.js';
+import { loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
 
 const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
   book: '<path d="M12 6a6 6 0 0 0-5-2H3v14h4a6 6 0 0 1 5 2 6 6 0 0 1 5-2h4V4h-4a6 6 0 0 0-5 2Zm0 0v14"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#191925"/><circle cx="15" cy="12" r="2" fill="#191925"/><circle cx="9" cy="18" r="2" fill="#191925"/>',
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
-  chevron: '<path d="m6 9 6 6 6-6"/>',
-  target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/>',
-  log: '<path d="M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  trophy: '<path d="M7 3h10v7a5 5 0 0 1-10 0V3Zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 4v5m-4 1h8"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
@@ -23,18 +21,17 @@ const byId = id => document.getElementById(id);
 const board = byId('board');
 const objects = byId('objects');
 const effects = byId('effects');
-const resultPanel = byId('result');
-const turnPanel = byId('turn-panel');
-const battleLog = byId('battle-log');
-const logDialog = byId('log-dialog');
 const menuDialog = byId('menu-dialog');
 const boardStatus = byId('board-status');
 const boardPanel = boardStatus.closest('.board-panel');
 const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
 const newForm = byId('new-form');
-const skipButtons = document.querySelectorAll('[data-skip-bonus]');
-const artifactSlots = byId('artifact-track').querySelectorAll('i');
+const settingsDialog = byId('settings-dialog');
+const settingsForm = byId('settings-form');
+const preview = byId('robot-preview');
+const settings = loadPreferences();
+const skipButton = document.querySelector('[data-skip-bonus]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 let state = newGame();
@@ -49,11 +46,21 @@ let workerUnavailable = false;
 let pendingBot = null;
 let botRequest = 0;
 const recentPositions = [];
-let log = [];
+let lastAction = null;
 let focusedIndex = 5;
 
 const tokens = new Map();
 const relics = new Map();
+const baseAt = new Map(Object.entries(BASES).map(([team, cell]) => [cell, team]));
+const baseStocks = {};
+for (const [team, cell] of Object.entries(BASES)) {
+  const marker = document.createElement('div');
+  marker.className = `base-marker ${team}`;
+  marker.innerHTML = '<div class="base-pad"></div><div class="base-stock"><i></i><b>0</b></div>';
+  place(marker, cell);
+  baseStocks[team] = marker;
+  byId('bases').append(marker);
+}
 const homeZones = new Map(state.robots.map(robot => [robot.index, robot.team]));
 const cells = Array.from({ length: SIZE ** 2 }, (_, index) => {
   const button = document.createElement('button');
@@ -71,8 +78,52 @@ function place(node, index) {
   node.style.setProperty('--y', Math.floor(index / SIZE));
 }
 
-function sprite(team) {
-  return `<img src="./assets/${team}.webp" alt="" draggable="false">`;
+function renderAppearance() {
+  const root = document.documentElement;
+  root.dataset.field = settings.field;
+  for (const team of Object.keys(TEAMS)) {
+    const { hex } = palette(settings, team);
+    const rgb = hex.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16)).join(' ');
+    root.style.setProperty(`--${team}`, hex);
+    root.style.setProperty(`--${team}-rgb`, rgb);
+  }
+  for (const robot of state.robots) {
+    tokens.get(robot.id)?.querySelector('.piece').replaceChildren(robotGraphic(settings, robot.team));
+  }
+  renderPreview();
+}
+
+function renderPreview() {
+  const team = settingsForm.elements.kitTeam.value;
+  preview.className = `robot-preview ${team}`;
+  preview.setAttribute('aria-label', `Внешний вид робота отряда «${TEAMS[team].name}»`);
+  preview.replaceChildren(robotGraphic(settings, team));
+}
+
+function renderSettings() {
+  const controls = settingsForm.elements;
+  controls.music.checked = settings.music;
+  controls.sounds.checked = settings.sounds;
+  controls.field.value = settings.field;
+  controls.blueColor.value = settings.colors.blue;
+  controls.redColor.value = settings.colors.red;
+  const kit = settings.parts[controls.kitTeam.value];
+  for (const [part, option] of Object.entries(kit)) controls.namedItem(part).value = option;
+  renderPreview();
+}
+
+function renderBases() {
+  for (const [team, marker] of Object.entries(baseStocks)) {
+    const amount = String(state.trophies[team]);
+    const tally = marker.querySelector('b');
+    if (tally.textContent !== amount) {
+      tally.textContent = amount;
+      if (!reducedMotion.matches) marker.querySelector('.base-stock').animate(
+        [{ scale: 1.18 }, { scale: 1 }], { duration: 230, easing: 'ease-out' },
+      );
+    }
+    marker.classList.toggle('occupied', Boolean(robotAt(state, BASES[team])));
+  }
 }
 
 function populateObjects() {
@@ -91,7 +142,10 @@ function populateObjects() {
     const token = document.createElement('div');
     token.className = `token ${robot.team}`;
     token.dataset.id = robot.id;
-    token.innerHTML = `<div class="piece">${sprite(robot.team)}</div>`;
+    const piece = document.createElement('div');
+    piece.className = 'piece';
+    piece.append(robotGraphic(settings, robot.team));
+    token.append(piece);
     place(token, robot.index);
     tokens.set(robot.id, token);
     objects.append(token);
@@ -106,7 +160,6 @@ function renderBoard() {
   const inputAllowed = !locked && !botTurn() && !state.result;
   const options = new Map(inputAllowed ? actionsFor(state, selected).map(action => [action.to, action.kind]) : []);
   const available = new Set(inputAllowed ? allActions(state).map(action => action.id) : []);
-  const last = log.find(entry => entry.to !== undefined);
   for (const [index, cell] of cells.entries()) {
     const robot = robotAt(state, index);
     const artifact = Object.hasOwn(state.artifacts, index);
@@ -120,9 +173,11 @@ function renderBoard() {
     cell.classList.toggle('valid', Boolean(action));
     cell.classList.toggle('attack-cell', action === 'attack');
     cell.classList.toggle('relic-cell', artifact);
-    cell.classList.toggle('last-from', index === last?.from);
-    cell.classList.toggle('last-to', index === last?.to);
+    cell.classList.toggle('last-from', index === lastAction?.from);
+    cell.classList.toggle('last-to', index === lastAction?.to);
     const labels = [coordinate(index)];
+    const baseTeam = baseAt.get(index);
+    if (baseTeam) labels.push(`база «${TEAMS[baseTeam].name}» · трофеев ${state.trophies[baseTeam]}`);
     if (robot) labels.push(`${TEAMS[robot.team].name}, робот ${robot.id.split('-')[1]}`);
     if (artifact) labels.push('артефакт');
     if (current) labels.push('выбран');
@@ -133,119 +188,26 @@ function renderBoard() {
   for (const [id, token] of tokens) token.classList.toggle('selected', id === selected);
 }
 
-function pluralPoints(score) {
-  if (score === 1) return '1 очко';
-  return `${score} ${score >= 2 && score <= 4 ? 'очка' : 'очков'}`;
-}
-
-const resultReasons = {
-  draw: 'У отрядов нет доступных действий.',
-  elimination: 'Вражеский отряд уничтожен.',
-  artifacts: 'Последний артефакт собран.',
-};
-
-function resultTitle(result) {
-  return result.winner ? `Победа отряда «${TEAMS[result.winner].name}»` : 'Ничья';
-}
-
-function renderTurn(blocked = null) {
-  const { turn, turnNumber, result, bonus } = state;
-  const team = result ? result.winner ?? 'neutral' : turn;
-  turnPanel.className = `panel turn-panel ${team}`;
-  boardPanel.dataset.team = team;
-  const status = result ? resultTitle(result) : `Ход · ${TEAMS[turn].name}`;
+function renderTurn() {
+  const { turn, result, bonus } = state;
+  boardPanel.dataset.team = result ? result.winner ?? 'neutral' : turn;
+  const name = TEAMS[turn].name;
+  let status = `Ход · ${name}`;
+  if (result?.winner) {
+    const reason = result.reason === 'raid' ? 'база захвачена' : 'отряд соперника уничтожен';
+    status = `Победа «${TEAMS[result.winner].name}» · ${reason}`;
+  } else if (result) {
+    status = 'Ничья';
+  } else if (bonus && !botTurn()) {
+    status = `${name} · ${bonus.kind === 'move' ? 'бонусный шаг' : 'бонусный выстрел'}`;
+  }
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
-  byId('turn-label').textContent = result ? 'Партия окончена' :
-    `Ход ${String(turnNumber).padStart(2, '0')} · ${TEAMS[turn].name}`;
-  let title = 'Выберите робота';
-  let hint = '';
-  if (selected) {
-    const cell = coordinate(state.robots.find(robot => robot.id === selected).index);
-    const kinds = new Set(actionsFor(state, selected).map(action => action.kind));
-    if (bonus?.kind === 'move') title = `Ещё шаг с ${cell}`;
-    else if (bonus?.kind === 'attack') title = `Выстрел с ${cell}`;
-    else if (!kinds.has('attack')) title = `Шаг с ${cell}`;
-    else if (!kinds.has('move')) title = `Атака с ${cell}`;
-    else title = `${cell} · шаг или атака`;
-  }
-  if (blocked !== null) {
-    title = `${coordinate(blocked)} · нет хода`;
-    hint = 'Выберите другого робота.';
-  }
-  if (botTurn()) title = 'Бот выбирает действие…';
-  if (result) {
-    title = resultTitle(result);
-    hint = resultReasons[result.reason];
-  }
-  byId('turn-title').textContent = title;
-  byId('turn-hint').textContent = hint;
-  byId('turn-hint').hidden = !hint;
-  for (const button of skipButtons) {
-    button.hidden = !bonus || botTurn() || Boolean(result);
-    button.disabled = locked;
-  }
-}
-
-function renderSummary() {
-  byId('teams').innerHTML = Object.entries(TEAMS).map(([id, details]) => {
-    const alive = state.robots.filter(robot => robot.team === id).length;
-    return `<tr class="${id}${id === state.turn && !state.result ? ' current' : ''}">
-      <th scope="row">${details.name}</th><td>${alive}</td><td>${state.collected[id]}</td><td>${state.scores[id]}</td>
-    </tr>`;
-  }).join('');
-
-  const remaining = Object.keys(state.artifacts);
-  byId('artifact-count').textContent = `${remaining.length} / ${artifactSlots.length}`;
-  byId('artifact-count').setAttribute('aria-label', `На поле осталось ${remaining.length} из ${artifactSlots.length} артефактов`);
-  artifactSlots.forEach((slot, index) => slot.classList.toggle('remaining', index < remaining.length));
-  byId('match-goal').textContent = remaining.length === 1 && !state.result
-    ? `Последний артефакт на ${coordinate(Number(remaining[0]))}. Взятие принесёт победу.`
-    : 'Заберите последний артефакт или уничтожьте вражеский отряд.';
-}
-
-function eventContent(entry) {
-  return `<strong class="${entry.team ?? ''}">${entry.title}</strong>${entry.detail ? `<span>${entry.detail}</span>` : ''}`;
-}
-
-function eventRow(entry) {
-  return `<li><span class="event-turn">${entry.turn ? String(entry.turn).padStart(2, '0') : ''}</span><div>${eventContent(entry)}</div></li>`;
-}
-
-function renderLog() {
-  byId('latest-event').innerHTML = eventContent(log[0]);
-  byId('recent-events').innerHTML = log.slice(1, 3).map(eventRow).join('');
-  if (logDialog.open) renderHistory();
-}
-
-function renderHistory() {
-  battleLog.innerHTML = log.map(eventRow).join('');
-}
-
-function renderResult() {
-  const { result } = state;
-  resultPanel.hidden = !result;
-  resultPanel.replaceChildren();
-  if (!result) return;
-  const card = document.createElement('div');
-  card.className = `result-card ${result.winner ?? ''}`;
-  const headline = resultTitle(result);
-  card.innerHTML = `${icon('trophy')}<h2>${headline}</h2><p>${resultReasons[result.reason]}</p>
-    <button class="button button-primary" type="button">Новая игра</button><button class="button button-ghost" type="button">Осмотреть поле</button>`;
-  const [restart, view] = card.querySelectorAll('button');
-  restart.addEventListener('click', openNew);
-  view.addEventListener('click', () => {
-    resultPanel.hidden = true;
-    byId('turn-title').focus({ preventScroll: true });
-  });
-  resultPanel.append(card);
-  if (!document.querySelector('dialog[open]')) {
-    const finish = resultPanel.getClientRects().length ? restart : boardStatus;
-    finish.focus({ preventScroll: true });
-  }
+  skipButton.hidden = !bonus || botTurn() || Boolean(result);
+  skipButton.disabled = locked;
 }
 
 function animate(event) {
-  const { id, kind, from, to, target, artifact, team } = event;
+  const { id, kind, from, to, target, artifact, raided, team } = event;
   const token = tokens.get(id);
   const isAttack = kind === 'attack';
   token.classList.add(isAttack ? 'charging' : 'moving');
@@ -274,18 +236,18 @@ function animate(event) {
     relics.delete(to);
     nodes.push(relic);
   }
-  if (isAttack || artifact) {
+  if (isAttack || artifact || raided) {
     const burst = document.createElement('div');
-    burst.className = `burst${isAttack ? ' hit' : ''}`;
+    burst.className = `burst${isAttack && !raided ? ' hit' : ''}`;
     burst.innerHTML = '<i></i>';
     for (let i = 0; i < 6; i++) {
       const spark = document.createElement('em');
       spark.style.setProperty('--angle', `${i * 60 + 15}deg`);
       burst.append(spark);
     }
-    if (artifact) {
+    if (artifact || raided) {
       const points = document.createElement('b');
-      points.textContent = artifact === 'point' ? '+2' : '+1';
+      points.textContent = `+${raided || trophyValue(artifact)}`;
       burst.append(points);
     }
     place(burst, to);
@@ -293,24 +255,6 @@ function animate(event) {
     nodes.push(burst);
   }
   setTimeout(() => nodes.forEach(node => node.remove()), reducedMotion.matches ? 0 : 765);
-}
-
-function recordAction(event, turn, wasBonus) {
-  const { kind, from, to, target, team, artifact, bonusUnavailable } = event;
-  const title = `${TEAMS[team].name} · ${coordinate(from)} → ${coordinate(to)}`;
-  const details = [];
-  if (kind === 'attack') details.push(`Робот отряда «${TEAMS[target.team].name}» уничтожен`);
-  if (artifact) {
-    const reward = artifact === 'point' ? 2 : 1;
-    details.push(`+${pluralPoints(reward)}`);
-    if (artifact !== 'point' && !state.result) {
-      const action = artifact === 'move' ? 'Шаг' : 'Выстрел';
-      details.push(bonusUnavailable ? `${action} недоступен` :
-        artifact === 'move' ? 'ещё шаг' : 'ещё выстрел');
-    }
-  }
-  if (wasBonus) details.push(kind === 'attack' ? 'Бонусный выстрел' : 'Бонусный шаг');
-  log.unshift({ team, turn, from, to, title, detail: details.join(' · ') });
 }
 
 function rememberPosition() {
@@ -375,7 +319,6 @@ function perform(id, to) {
   if (!update) return;
   const currentGame = generation;
   const keyboardOnBoard = board.contains(document.activeElement);
-  const { turnNumber, bonus } = state;
   state = update.state;
   rememberPosition();
   const { event } = update;
@@ -384,17 +327,17 @@ function perform(id, to) {
   locked = true;
   renderBoard();
   animate(event);
-  for (const button of skipButtons) button.disabled = true;
+  skipButton.disabled = true;
+  playSound(settings, event, state.result);
   if (keyboardOnBoard && !state.result) cells[to].focus({ preventScroll: true });
   setTimeout(() => {
     if (currentGame !== generation) return;
     locked = false;
-    recordAction(event, turnNumber, Boolean(bonus));
+    lastAction = event;
     renderBoard();
     renderTurn();
-    renderSummary();
-    renderLog();
-    if (state.result) renderResult();
+    renderBases();
+    if (state.result && !document.querySelector('dialog[open]')) boardStatus.focus({ preventScroll: true });
     scheduleBot();
   }, reducedMotion.matches ? 0 : event.kind === 'attack' ? 350 : 248);
 }
@@ -413,7 +356,7 @@ function clickCell(index) {
     const canMove = actionsFor(state, robot.id).length > 0;
     selected = canMove ? robot.id : null;
     renderBoard();
-    renderTurn(canMove ? null : index);
+    renderTurn();
     return;
   }
   renderBoard();
@@ -422,7 +365,10 @@ function clickCell(index) {
 
 board.addEventListener('click', event => {
   const cell = event.target.closest('.cell');
-  if (cell) clickCell(Number(cell.dataset.index));
+  if (cell) {
+    updateSound(settings);
+    clickCell(Number(cell.dataset.index));
+  }
 });
 board.addEventListener('focusin', event => {
   if (!event.target.classList.contains('cell')) return;
@@ -449,26 +395,21 @@ board.addEventListener('keydown', event => {
 function passBonus() {
   if (locked || !state.bonus || state.result) return;
   const human = !botTurn();
-  log.unshift({ team: state.turn, turn: state.turnNumber, title: `${TEAMS[state.turn].name} · бонус пропущен` });
   state = skipBonus(state);
   rememberPosition();
   selected = null;
   renderBoard();
   renderTurn();
-  renderSummary();
-  renderLog();
-  renderResult();
+  renderBases();
   if (human && !state.result) cells[focusedIndex].focus({ preventScroll: true });
   scheduleBot();
 }
 
-for (const button of skipButtons) {
-  button.addEventListener('click', () => {
-    if (botTurn()) return;
-    if (menuDialog.open) menuDialog.close();
-    passBonus();
-  });
-}
+skipButton.addEventListener('click', () => {
+  if (botTurn()) return;
+  menuDialog.close();
+  passBonus();
+});
 
 function openNew() {
   newForm.elements.mode.value = mode;
@@ -487,19 +428,38 @@ for (const opener of document.querySelectorAll('[data-open-new]')) {
     openNew();
   });
 }
-byId('log-button').addEventListener('click', () => {
-  renderHistory();
-  logDialog.showModal();
-  battleLog.scrollTop = 0;
+byId('settings-button').addEventListener('click', () => {
+  renderSettings();
+  menuDialog.close();
+  settingsDialog.showModal();
 });
+settingsForm.addEventListener('change', event => {
+  const { name, value, checked } = event.target;
+  const team = settingsForm.elements.kitTeam.value;
+  if (name === 'kitTeam') { renderSettings(); return; }
+  if (name === 'music' || name === 'sounds') {
+    settings[name] = checked;
+    updateSound(settings);
+    if (name === 'sounds' && checked) {
+      setTimeout(() => playSound(settings, { kind: 'move' }), 100);
+    }
+  } else {
+    if (name === 'field') settings.field = value;
+    else if (name === 'blueColor') settings.colors.blue = value;
+    else if (name === 'redColor') settings.colors.red = value;
+    else settings.parts[team][name] = Number(value);
+    renderAppearance();
+  }
+  storePreferences(settings);
+});
+document.addEventListener('visibilitychange', () => updateSound(settings));
 byId('cancel-new').addEventListener('click', () => newDialog.close());
-for (const dialog of [rulesDialog, newDialog, menuDialog, logDialog]) {
+for (const dialog of [rulesDialog, newDialog, menuDialog, settingsDialog]) {
   dialog.addEventListener('close', scheduleBot);
 }
 newForm.addEventListener('submit', event => {
   event.preventDefault();
   mode = newForm.elements.mode.value;
-  byId('mode-label').textContent = mode === 'bot' ? 'Против бота' : 'Два игрока';
   const first = mode === 'bot' ? 'blue' : nextLocalFirst;
   if (mode === 'local') nextLocalFirst = first === 'blue' ? 'red' : 'blue';
   newDialog.close();
@@ -518,13 +478,12 @@ function start(first) {
   focusedIndex = first === 'blue' ? 5 : 40;
   locked = false;
   selected = null;
-  log = [{ title: 'Партия началась' }];
+  lastAction = null;
   effects.replaceChildren();
   populateObjects();
   renderBoard();
   renderTurn();
-  renderSummary();
-  renderLog();
-  renderResult();
+  renderBases();
 }
+renderAppearance();
 start('blue');

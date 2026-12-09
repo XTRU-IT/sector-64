@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ADJACENT, act, botAction, newGame, publicPosition } from '../game.js';
+import { ADJACENT, BASES, act, botAction, newGame, positionKey, publicPosition } from '../game.js';
 import { duelDistance, duelStep } from '../duel.js';
 
 function position(red, blue, artifacts, bonus = null) {
@@ -13,17 +13,39 @@ function position(red, blue, artifacts, bonus = null) {
 
 const choose = state => botAction(state, () => .5, { maxNodes: 16000, timeMs: Infinity });
 
-test('take either immediate victory, irrespective of the point totals', () => {
-  const relic = position([1, 35], [27, 55], { 0: 'attack' });
-  relic.scores.blue = 8;
-  assert.equal(choose(relic).to, 0);
-  const squad = position([1, 35], [36], { 0: 'move', 63: 'point' });
-  assert.equal(choose(squad).to, 36);
+test('take a defended base with a stock of trophies', () => {
+  const state = position([6, 35], [BASES.blue, 55], { 0: 'attack' });
+  state.trophies = { blue: 3, red: 1 };
+  const choice = choose(state);
+  assert.deepEqual(choice, { id: 'red0', to: BASES.blue, kind: 'attack' });
+  const won = act(state, choice.id, choice.to);
+  assert.deepEqual(won.state.result, { winner: 'red', reason: 'raid' });
+  assert.deepEqual(won.state.trophies, { blue: 0, red: 4 });
+  assert.equal(won.event.raided, 3);
+  assert.equal(state.trophies.blue, 3);
 });
 
-test('do not hand the opponent the last artifact', () => {
-  const state = position([1, 41], [62, 29], { 0: 'attack', 63: 'point' });
-  assert.equal(act(act(state, 'red0', 0).state, 'blue0', 63).state.result.winner, 'blue');
+test('scout an empty base and collect the last artifact without ending the match', () => {
+  const state = position([6, 9], [27, 55], { 10: 'point' });
+  assert.equal(act(state, 'red0', BASES.blue).state.result, null);
+  const pickup = act(state, 'red1', 10).state;
+  assert.equal(pickup.result, null);
+  assert.deepEqual(pickup.trophies, { blue: 0, red: 2 });
+  assert.deepEqual(pickup.artifacts, {});
+  assert.notEqual(positionKey(state), positionKey({ ...state, trophies: { blue: 1, red: 0 } }));
+});
+
+test('destroying the last enemy robot still wins', () => {
+  const state = position([1, 35], [36], { 0: 'move', 63: 'point' });
+  const move = choose(state);
+  assert.equal(move.to, 36);
+  assert.deepEqual(act(state, move.id, move.to).state.result, { winner: 'red', reason: 'elimination' });
+});
+
+test('avoid giving an adjacent enemy a winning move onto the newly stocked base', () => {
+  const state = position([1, 41], [48, 62], { 0: 'point' });
+  const pickup = act(state, 'red0', 0).state;
+  assert.equal(act(pickup, 'blue0', BASES.red).state.result.winner, 'blue');
   const move = choose(state);
   assert.notEqual(move.to, 0);
   assert.ok(act(state, move.id, move.to));
@@ -61,27 +83,28 @@ test('use the public bag to distinguish a winning bonus shot from a losing picku
   assert.notEqual(choose(points).to, 18);
 });
 
-test('follow a safe route all the way to a distant last artifact', () => {
-  const state = position([56, 8], [7, 6], { 63: 'point' });
-  assert.deepEqual(choose(state), { id: 'red0', to: 57, kind: 'move' });
+test('win a race for a distant base when the rival has no route to victory', () => {
+  const state = position([0], [48], {});
+  state.trophies.blue = 2;
+  assert.deepEqual(choose(state), { id: 'red0', to: 1, kind: 'move' });
 });
 
-test('every one-on-one ending chooses a legal move with the optimal outcome and distance', () => {
-  for (const goal of [0, 9, 18, 27, 36, 45, 54, 63]) {
+test('one-on-one endings choose optimal actions with asymmetric base goals', () => {
+  for (const [goal, rivalGoal] of [[7, 56], [56, 7], [7, null], [null, 56], [null, null]]) {
     for (let us = 0; us < 64; us++) {
       for (let them = 0; them < 64; them++) {
-        if (us === goal || them === goal || us === them) continue;
+        if (us === them) continue;
         function outcome(to) {
           if (to === goal || to === them) return 1;
-          const reply = duelDistance(goal, them, to);
+          const reply = duelDistance(rivalGoal, goal, them, to);
           return reply < 0 ? 1 - reply : reply > 0 ? -1 - reply : 0;
         }
         const legal = ADJACENT[us];
         const distances = legal.map(outcome);
         const wins = distances.filter(distance => distance > 0);
         const best = wins.length ? Math.min(...wins) : distances.includes(0) ? 0 : Math.min(...distances);
-        const chosen = duelStep(goal, us, them);
-        assert.equal(duelDistance(goal, us, them), best);
+        const chosen = duelStep(goal, rivalGoal, us, them);
+        assert.equal(duelDistance(goal, rivalGoal, us, them), best);
         assert.ok(legal.includes(chosen));
         assert.equal(outcome(chosen), best);
       }

@@ -13,92 +13,92 @@
     <div class="topbar-inner">
       <div class="identity"><span class="brand-mark" data-icon="brand"></span> СЕКТОР<span class="brand-number">64</span></div>
       <div class="top-actions">
-        <span id="mode-label">Два игрока</span>
-        <button class="button button-ghost icon-button mobile-only" type="button" aria-label="Новая игра" aria-haspopup="dialog" data-open-new><span data-icon="reset"></span></button>
-        <button class="button button-ghost icon-button mobile-only" type="button" aria-label="Обучение" aria-haspopup="dialog" data-open-rules><span data-icon="book"></span></button>
-        <button id="menu-button" class="button button-ghost" type="button" aria-label="Меню" aria-haspopup="dialog">
-          <span class="desktop-menu-label">Меню</span><span class="desktop-menu-label" data-icon="chevron"></span><span class="mobile-only" data-icon="menu"></span>
-        </button>
+        <button class="button button-ghost icon-button" type="button" aria-label="Новая игра" aria-haspopup="dialog" data-open-new><span data-icon="reset"></span></button>
+        <button class="button button-ghost icon-button" type="button" aria-label="Обучение" aria-haspopup="dialog" data-open-rules><span data-icon="book"></span></button>
+        <button id="menu-button" class="button button-ghost icon-button" type="button" aria-label="Меню" aria-haspopup="dialog"><span data-icon="menu"></span></button>
       </div>
     </div>
   </header>
 
   <main class="shell game-layout" aria-label="Поле боя">
-    <section id="turn-panel" class="panel turn-panel blue" aria-label="Текущий ход">
-      <div role="status" aria-atomic="true">
-        <p class="turn-meta"><span id="turn-label">Ход 01 · Кобальт</span></p>
-        <h1 id="turn-title" tabindex="-1">Выберите робота</h1>
-        <p id="turn-hint" hidden></p>
-      </div>
-      <button id="skip-button" class="button button-ghost skip-button" type="button" aria-label="Пропустить бонус" data-skip-bonus hidden>Пропустить</button>
-    </section>
-
-    <section class="panel summary-panel" aria-label="Состояние партии">
-      <div class="summary-numbers">
-        <table class="team-table" aria-label="Показатели отрядов">
-          <thead><tr><th scope="col">Отряд</th><th scope="col">Роботы</th><th scope="col">Собрано</th><th scope="col">Очки</th></tr></thead>
-          <tbody id="teams"></tbody>
-        </table>
-        <div class="artifact-panel">
-          <span>На поле</span>
-          <strong id="artifact-count" class="artifact-count"></strong>
-          <div id="artifact-track" class="artifact-track" aria-hidden="true">
-            <div class="artifact-tier"><i></i><i></i><i></i><i></i></div>
-            <div class="artifact-tier"><i></i><i></i><i></i></div>
-            <div class="artifact-tier"><i></i></div>
-          </div>
-        </div>
-      </div>
-      <p id="match-goal" class="match-goal">Заберите последний артефакт или уничтожьте вражеский отряд.</p>
-    </section>
-
-    <section class="panel board-panel" aria-label="Игровое поле" data-team="blue">
-      <div id="board-status" class="mobile-only board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Кобальт</div>
+    <section class="board-panel" aria-label="Игровое поле" data-team="blue">
+      <div id="board-status" class="board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Кобальт</div>
       <div class="board-frame">
         <div class="col-labels" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
         <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
         <div class="board-area">
           <div id="board" class="board" aria-label="Доска 8 на 8"></div>
+          <div id="bases" class="bases" aria-hidden="true"></div>
           <div id="objects" class="objects" aria-hidden="true"></div>
           <div id="effects" class="effects" aria-hidden="true"></div>
-          <div id="result" class="result" hidden></div>
+
         </div>
       </div>
-      <div class="board-legend">
-        <span><i class="legend-move"></i> Шаг</span>
-        <span><i class="legend-attack" data-icon="target"></i> Атака</span>
-        <span><i class="legend-relic"></i> Артефакт</span>
-      </div>
-    </section>
-
-    <section class="panel log-panel" aria-labelledby="latest-title">
-      <div class="log-header">
-        <h2 id="latest-title">Последнее действие</h2>
-        <button id="log-button" class="button button-ghost" type="button" aria-haspopup="dialog">Журнал <span data-icon="log"></span></button>
-      </div>
-      <div id="latest-event" role="status" aria-atomic="true"></div>
-      <ol id="recent-events" class="event-list" aria-label="Предыдущие действия"></ol>
     </section>
   </main>
 
   <dialog id="menu-dialog" aria-labelledby="menu-title">
     <div class="dialog-heading"><h2 id="menu-title">Меню игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <div class="menu-actions">
-      <button class="button button-ghost mobile-only" type="button" data-skip-bonus hidden>Пропустить бонус</button>
+      <button class="button button-ghost" type="button" data-skip-bonus hidden>Пропустить бонус</button>
+      <button id="settings-button" class="button button-ghost" type="button"><span data-icon="settings"></span> Настройки</button>
       <button id="rules-button" class="button button-ghost" type="button" data-open-rules><span data-icon="book"></span> Правила</button>
       <button id="new-button" class="button button-primary" type="button" data-open-new><span data-icon="reset"></span> Новая игра</button>
     </div>
   </dialog>
 
-  <dialog id="log-dialog" aria-labelledby="log-title">
-    <div class="dialog-heading"><h2 id="log-title">Журнал боя</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
-    <ol id="battle-log" class="event-list" aria-label="История партии" tabindex="0"></ol>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-heading">
+      <h2 id="settings-title">Настройки</h2>
+      <form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form>
+    </div>
+    <div class="settings-body">
+      <form id="settings-form">
+        <fieldset class="settings-group">
+          <legend>Звук</legend>
+          <div class="settings-grid">
+            <label class="setting-toggle"><input type="checkbox" name="music"> Музыка</label>
+            <label class="setting-toggle"><input type="checkbox" name="sounds"> Звуки игры</label>
+          </div>
+        </fieldset>
+        <fieldset class="settings-group">
+          <legend>Цвета</legend>
+          <div class="settings-grid">
+            <label>Поле <select name="field">
+              <option value="sector">Сектор</option><option value="slate">Сланец</option><option value="sand">Песок</option>
+            </select></label>
+            <label>Кобальт <select name="blueColor">
+              <option value="cobalt">Голубой</option><option value="jade">Мятный</option><option value="violet">Фиолетовый</option>
+            </select></label>
+            <label>Магма <select name="redColor">
+              <option value="magma">Коралловый</option><option value="amber">Янтарный</option><option value="rose">Розовый</option>
+            </select></label>
+          </div>
+        </fieldset>
+        <fieldset class="settings-group">
+          <legend>Конструктор роботов</legend>
+          <label>Отряд <select name="kitTeam"><option value="blue">Кобальт</option><option value="red">Магма</option></select></label>
+          <div class="builder-layout">
+            <div class="robot-preview" id="robot-preview" role="img"></div>
+            <div class="builder-parts">
+              <label>Голова <select name="head"><option value="0">Штатная</option><option value="1">Широкий визор</option><option value="2">Антенна</option></select></label>
+              <label>Корпус <select name="body"><option value="0">Штатный</option><option value="1">Тяжёлый</option><option value="2">Лёгкий</option></select></label>
+              <label>Ноги <select name="legs"><option value="0">Штатные</option><option value="1">Гусеницы</option><option value="2">Антиграв</option></select></label>
+            </div>
+          </div>
+        </fieldset>
+      </form>
+    </div>
+    <div class="settings-footer">
+      <a class="button button-ghost" href="https://github.com/XTRU-IT/sector-64/issues/new" target="_blank" rel="noopener noreferrer">Поддержка на GitHub</a>
+      <form method="dialog"><button class="button button-primary">К игре</button></form>
+    </div>
   </dialog>
 
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading"><h2 id="rules-title">Правила игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <div class="rules-body" role="region" aria-label="Правила и схемы" tabindex="0">
-      <p>Два отряда по восемь роботов сражаются на поле 8 × 8 и собирают скрытые бонусы.</p>
+      <p>Два отряда по восемь роботов сражаются на поле 8 × 8. База «Кобальта» находится на H1, база «Магмы» — на A8.</p>
       <dl class="rules-list">
         <div>
           <dt>Шаг</dt>
@@ -117,16 +117,16 @@
         <div>
           <dt>Артефакт</dt>
           <dd>
-            <img src="./assets/rules/artifact.webp" width="624" height="256" alt="Робот входит на клетку с пирамидкой. Артефакт исчезает, а рядом с роботом появляется отметка «+1».">
-            Встаньте на клетку с артефактом, чтобы получить очко и раскрыть бонус. Это может быть дополнительный шаг, выстрел или ещё одно очко.
-            <p class="mobile-only rules-mobile-note">Доступное бонусное действие можно пропустить через меню.</p>
+            <img src="./assets/rules/artifact.webp" width="624" height="256" alt="Робот входит на клетку с пирамидкой. Трофей отправляется на базу.">
+            При сборе артефакта трофей сразу отправляется на базу. Артефакт даёт дополнительный шаг, выстрел или второй трофей.
+            <p class="rules-note">Доступное бонусное действие можно пропустить через меню.</p>
           </dd>
         </div>
         <div>
           <dt>Победа</dt>
           <dd>
-            <img src="./assets/rules/victory.webp" width="624" height="256" alt="Два условия победы: уничтожен вражеский отряд или собран последний артефакт.">
-            Уничтожьте всех вражеских роботов или заберите последний артефакт с поля. Счёт показывает очки за сбор.
+            <img src="./assets/rules/victory.webp" width="624" height="256" alt="Робот захватывает базу соперника и забирает оставленные там трофеи.">
+            Войдите на базу соперника с трофеями, чтобы забрать их все и победить. Пустую базу можно занять. Победу также приносит уничтожение всех вражеских роботов.
           </dd>
         </div>
       </dl>

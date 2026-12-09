@@ -3,10 +3,11 @@ export const TEAMS = {
   blue: { name: 'Кобальт' },
   red: { name: 'Магма' },
 };
+export const BASES = { blue: 7, red: 56 };
 export const BONUSES = {
   move: { name: 'Дополнительный шаг', description: 'Этот робот может сделать ещё один шаг.' },
   attack: { name: 'Дополнительный выстрел', description: 'Этот робот может атаковать ещё раз.' },
-  point: { name: 'Бонусное очко', description: 'Команда получает 2 очка за этот артефакт.' },
+  point: { name: 'Бонусный трофей', description: 'На базу отправляются два трофея.' },
 };
 
 export const BONUS_COUNTS = { move: 3, attack: 3, point: 2 };
@@ -16,7 +17,9 @@ const START = {
   red: [40, 41, 42, 48, 49, 50, 57, 58],
 };
 const diagonal = [0, 9, 18, 27, 36, 45, 54, 63];
-const other = team => team === 'blue' ? 'red' : 'blue';
+export const other = team => team === 'blue' ? 'red' : 'blue';
+export const trophyValue = bonus => bonus === 'point' ? 2 : 1;
+export const raidGoal = (state, team) => state.trophies[other(team)] ? BASES[other(team)] : null;
 export const coordinate = index => `${'ABCDEFGH'[index % SIZE]}${Math.floor(index / SIZE) + 1}`;
 export const robotAt = (state, index) => state.robots.find(robot => robot.index === index);
 
@@ -44,8 +47,7 @@ export function newGame(first = 'blue', random = Math.random) {
       cells.map((index, i) => ({ id: `${team}-${i + 1}`, team, index }))),
     artifacts: Object.fromEntries(diagonal.map((cell, i) => [cell, bonuses[i]])),
     remainingBonuses: { ...BONUS_COUNTS },
-    scores: { blue: 0, red: 0 },
-    collected: { blue: 0, red: 0 },
+    trophies: { blue: 0, red: 0 },
     turn: first,
     turnNumber: 1,
     bonus: null,
@@ -103,9 +105,12 @@ export function applyLegalAction(state, action, artifact) {
   const { id, to } = action;
   const attacker = state.robots.find(robot => robot.id === id);
   const target = robotAt(state, to);
+  const team = state.turn;
+  const enemy = other(team);
   const robots = state.robots.filter(robot => robot !== target)
     .map(robot => robot.id === id ? { ...robot, index: to } : robot);
   const next = { ...state, robots, bonus: null };
+  const raided = to === raidGoal(state, team) ? state.trophies[enemy] : 0;
   let bonusUnavailable = false;
   if (artifact) {
     next.artifacts = { ...state.artifacts };
@@ -113,13 +118,13 @@ export function applyLegalAction(state, action, artifact) {
     if (state.remainingBonuses) {
       next.remainingBonuses = { ...state.remainingBonuses, [artifact]: state.remainingBonuses[artifact] - 1 };
     }
-    next.scores = { ...state.scores, [state.turn]: state.scores[state.turn] + (artifact === 'point' ? 2 : 1) };
-    next.collected = { ...state.collected, [state.turn]: state.collected[state.turn] + 1 };
+    next.trophies = { ...state.trophies, [team]: state.trophies[team] + trophyValue(artifact) };
   }
-  if (!robots.some(robot => robot.team !== state.turn)) {
-    next.result = { winner: state.turn, reason: 'elimination' };
-  } else if (Object.keys(next.artifacts).length === 0) {
-    next.result = { winner: state.turn, reason: 'artifacts' };
+  if (raided) {
+    next.trophies = { ...next.trophies, [team]: next.trophies[team] + raided, [enemy]: 0 };
+    next.result = { winner: team, reason: 'raid' };
+  } else if (!robots.some(robot => robot.team === enemy)) {
+    next.result = { winner: team, reason: 'elimination' };
   } else if (artifact && artifact !== 'point') {
     next.bonus = { id, kind: artifact };
     if (!actionsFor(next, id).length) {
@@ -129,7 +134,7 @@ export function applyLegalAction(state, action, artifact) {
   }
   return {
     state: next.result || next.bonus ? next : endTurn(next),
-    event: { ...action, from: attacker.index, target, artifact, bonusUnavailable, team: state.turn },
+    event: { ...action, from: attacker.index, target, artifact, bonusUnavailable, raided, team },
   };
 }
 
@@ -148,6 +153,6 @@ export function positionKey(state) {
     cells[piece.index] = state.bonus?.id === piece.id ? marker.toUpperCase() : marker;
   }
   const bag = state.remainingBonuses || BONUS_COUNTS;
-  const collected = state.collected ? state.collected.red - state.collected.blue : 0;
-  return cells.join('') + state.turn + (state.bonus?.kind || '') + '/' + bag.move + bag.attack + bag.point + '/' + collected;
+  return cells.join('') + state.turn + (state.bonus?.kind || '') + '/'
+    + bag.move + bag.attack + bag.point + '/' + state.trophies.blue + ',' + state.trophies.red;
 }

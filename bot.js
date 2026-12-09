@@ -1,6 +1,6 @@
 import {
-  ADJACENT, BONUS_COUNTS, SIZE, allActions, applyLegalAction,
-  positionKey, publicPosition, skipBonus,
+  ADJACENT, BASES, BONUS_COUNTS, SIZE, allActions, applyLegalAction,
+  other, positionKey, publicPosition, raidGoal, skipBonus,
 } from './rules.js';
 import { duelDistance, duelStep } from './duel.js';
 
@@ -21,17 +21,17 @@ function inspect(state) {
     for (const cell of ADJACENT[piece.index]) control[piece.team][cell]++;
   }
   const own = state.turn;
-  const enemy = own === 'red' ? 'blue' : 'red';
+  const enemy = other(own);
   const caches = Object.keys(state.artifacts).map(Number);
   return { board, control, armies, own, enemy, caches };
 }
 
 function isDuel(state, view) {
-  return !state.bonus && view.caches.length === 1 && state.robots.length === 2;
+  return !state.bonus && view.caches.length === 0 && state.robots.length === 2;
 }
 
 function winningAction(state, view) {
-  const { own, enemy, armies, board, caches } = view;
+  const { own, enemy, armies, board } = view;
   function reach(to, kind) {
     for (const cell of ADJACENT[to]) {
       const piece = board[cell];
@@ -45,7 +45,8 @@ function winningAction(state, view) {
     const capture = reach(armies[enemy][0].index, 'attack');
     if (capture) return capture;
   }
-  if (caches.length === 1 && !board[caches[0]]) return reach(caches[0], 'move');
+  const goal = raidGoal(state, own);
+  if (goal !== null && board[goal]?.team !== own) return reach(goal, board[goal] ? 'attack' : 'move');
 }
 
 function nearest(pieces, cell) {
@@ -53,37 +54,6 @@ function nearest(pieces, cell) {
   let result = Infinity;
   for (const piece of pieces) result = Math.min(result, distances[piece.index]);
   return result;
-}
-
-// With one cache and no pending bonus, each side gets one step per turn.
-// A runner wins for certain if no opponent can reach any square on its route in time.
-function safeFinish(state, view, side) {
-  if (state.bonus || view.caches.length !== 1) return null;
-  const goal = view.caches[0];
-  const rivals = view.armies[side === 'red' ? 'blue' : 'red'];
-  const headStart = side === state.turn ? 0 : 1;
-  const latest = nearest(rivals, goal) - headStart;
-  let best = null;
-  for (const piece of view.armies[side]) {
-    const length = DISTANCE[goal][piece.index];
-    if (length > latest || (best && length >= best.length)) continue;
-    if (headStart && nearest(rivals, piece.index) <= headStart) continue;
-    const blocked = new Set();
-    function nextStep(from, steps) {
-      if (blocked.has(from)) return null;
-      for (const to of ADJACENT[from]) {
-        if (DISTANCE[goal][to] >= DISTANCE[goal][from] || view.board[to]) continue;
-        if (to === goal) return to;
-        if (nearest(rivals, to) <= steps + headStart) continue;
-        if (nextStep(to, steps + 1) !== null) return to;
-      }
-      blocked.add(from);
-      return null;
-    }
-    const to = nextStep(piece.index, 1);
-    if (to !== null) best = { move: { id: piece.id, to, kind: 'move' }, length, plies: 2 * length - 1 + headStart };
-  }
-  return best;
 }
 
 function evaluate(state, view) {
@@ -112,17 +82,26 @@ function evaluate(state, view) {
     return score - bestCapture * 0.65;
   }
 
+  function pressure(attacker, defender) {
+    const base = BASES[defender];
+    const distance = nearest(armies[attacker], base);
+    const guards = control[defender][base];
+    const active = state.trophies[defender] > 0;
+    const approach = 14 - distance;
+    const threat = Math.max(0, 5 - distance);
+    return approach * (active ? 9 : 2) + threat ** 2 * (active ? 14 : 2)
+      - Math.min(guards, 2) * (active ? 8 : 2);
+  }
+
   let score = armyValue(own, enemy) - armyValue(enemy, own);
-  const weight = caches.length === 1 ? 105 : caches.length === 2 ? 39 : caches.length === 3 ? 19 : 10;
+  score += pressure(own, enemy) - pressure(enemy, own);
   for (const cache of caches) {
     const a = nearest(armies[own], cache);
     const b = nearest(armies[enemy], cache);
-    // Tempo matters more within striking distance. In particular, guard both of the last two.
-    score += weight * (Math.max(0, 5 - a) - Math.max(0, 5 - b));
-    score += (b - a) * (caches.length === 1 ? 16 : 1.5);
-    score += (control[own][cache] - control[enemy][cache]) * (caches.length <= 2 ? 11 : 3);
+    score += 9 * (Math.max(0, 5 - a) - Math.max(0, 5 - b));
+    score += (control[own][cache] - control[enemy][cache]) * 3;
   }
-  score += ((state.collected?.[own] || 0) - (state.collected?.[enemy] || 0)) * 3;
+  score += (state.trophies[own] - state.trophies[enemy]) * 3;
   return score;
 }
 
@@ -139,7 +118,9 @@ function orderedMoves(state, view, preferred, random) {
       const threats = control[enemy][to];
       const support = control[own][to] - 1; // The moving piece no longer defends its destination.
       if (board[to]) order += 100;
-      if (state.artifacts[to]) order += caches.length === 2 ? 4 : 28;
+      if (state.artifacts[to]) order += 27;
+      const goal = BASES[enemy];
+      order += (DISTANCE[from][goal] - DISTANCE[to][goal]) * (state.trophies[enemy] ? 12 : 4);
       if (threats) order -= support ? 12 : 62;
       if (control[enemy][from] && !threats) order += 26;
       order += CENTER[to] - CENTER[from] + Math.min(2, support) * 2;
@@ -149,7 +130,7 @@ function orderedMoves(state, view, preferred, random) {
           before = Math.min(before, DISTANCE[from][cell]);
           after = Math.min(after, DISTANCE[to][cell]);
         }
-        order += (before - after) * (caches.length <= 2 ? 19 : 5);
+        order += (before - after) * 5;
       }
     }
     if (preferred && move.id === preferred.id && move.to === preferred.to) order += 1000;
@@ -167,11 +148,9 @@ export function botAction(game, random = Math.random, options = {}) {
   if (isDuel(root, initialView)) {
     const piece = initialView.armies[root.turn][0];
     const rival = initialView.armies[initialView.enemy][0];
-    const to = duelStep(initialView.caches[0], piece.index, rival.index);
+    const to = duelStep(raidGoal(root, root.turn), raidGoal(root, rival.team), piece.index, rival.index);
     return { id: piece.id, to, kind: 'move' };
   }
-  const finish = safeFinish(root, initialView, root.turn);
-  if (finish) return finish.move;
   let candidates = orderedMoves(root, initialView, null, random);
   if (candidates.length < 2) return candidates[0] || null;
 
@@ -226,14 +205,9 @@ export function botAction(game, random = Math.random, options = {}) {
     const view = inspect(state);
     if (winningAction(state, view)) return WIN - ply - 1;
     if (isDuel(state, view)) {
-      const distance = duelDistance(view.caches[0], view.armies[view.own][0].index, view.armies[view.enemy][0].index);
+      const distance = duelDistance(raidGoal(state, view.own), raidGoal(state, view.enemy),
+        view.armies[view.own][0].index, view.armies[view.enemy][0].index);
       return Math.sign(distance) * (WIN - ply - Math.abs(distance));
-    }
-    if (view.caches.length === 1 && !state.bonus) {
-      const finish = safeFinish(state, view, view.own);
-      if (finish) return WIN - ply - finish.plies;
-      const loss = safeFinish(state, view, view.enemy);
-      if (loss) return -WIN + ply + loss.plies;
     }
     if (depth === 0) {
       const score = evaluate(state, view);
