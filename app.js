@@ -10,7 +10,6 @@ const ICONS = {
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/>',
-  relic: '<path d="m12 2 8 10-8 10-8-10 8-10Z"/><path d="m12 6 4.5 6-4.5 6-4.5-6 4.5-6Z"/>',
   log: '<path d="M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -28,7 +27,8 @@ const turnPanel = byId('turn-panel');
 const battleLog = byId('battle-log');
 const logDialog = byId('log-dialog');
 const menuDialog = byId('menu-dialog');
-const menuButton = byId('menu-button');
+const mobileMenuSummary = byId('mobile-menu-summary');
+const boardSummary = document.querySelector('.summary-panel');
 const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
 const newForm = byId('new-form');
@@ -81,7 +81,7 @@ function populateObjects() {
   for (const cell of Object.keys(state.artifacts)) {
     const relic = document.createElement('div');
     relic.className = 'relic';
-    relic.innerHTML = '<div class="crystal"><i></i></div>';
+    relic.innerHTML = '<div class="crystal"></div>';
     place(relic, Number(cell));
     relics.set(Number(cell), relic);
     objects.append(relic);
@@ -149,7 +149,8 @@ function resultTitle(result) {
 
 function renderTurn(blocked = null) {
   const { turn, turnNumber, result, bonus } = state;
-  turnPanel.className = `panel turn-panel ${result?.reason === 'draw' ? 'neutral' : turn}`;
+  turnPanel.className = `panel turn-panel ${result ? result.winner ?? 'neutral' : turn}`;
+  byId('turn-badge').textContent = result && !result.winner ? 'Ничья' : TEAMS[result?.winner ?? turn].name;
   byId('turn-label').textContent = result ? 'Партия окончена' :
     `Ход ${String(turnNumber).padStart(2, '0')} · ${TEAMS[turn].name}`;
   let title = 'Выберите робота';
@@ -194,6 +195,14 @@ function renderSummary() {
   byId('match-goal').textContent = remaining.length === 1 && !state.result
     ? `Последний артефакт на ${coordinate(Number(remaining[0]))}. Взятие принесёт победу.`
     : 'Заберите последний артефакт или уничтожьте вражеский отряд.';
+  if (menuDialog.open) renderMenuSummary();
+}
+
+function renderMenuSummary() {
+  const copy = document.createDocumentFragment();
+  for (const child of boardSummary.children) copy.append(child.cloneNode(true));
+  for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+  mobileMenuSummary.replaceChildren(copy);
 }
 
 function eventContent(entry) {
@@ -460,7 +469,13 @@ function openNew() {
   newForm.elements.mode.value = mode;
   newDialog.showModal();
 }
-menuButton.addEventListener('click', () => menuDialog.showModal());
+for (const opener of document.querySelectorAll('[data-open-menu]')) {
+  opener.addEventListener('click', () => {
+    byId('mobile-mode-label').textContent = byId('mode-label').textContent;
+    renderMenuSummary();
+    menuDialog.showModal();
+  });
+}
 byId('rules-button').addEventListener('click', () => {
   menuDialog.close();
   rulesDialog.showModal();
@@ -469,11 +484,14 @@ byId('new-button').addEventListener('click', () => {
   menuDialog.close();
   openNew();
 });
-byId('log-button').addEventListener('click', () => {
-  renderHistory();
-  logDialog.showModal();
-  battleLog.scrollTop = 0;
-});
+for (const opener of document.querySelectorAll('[data-open-log]')) {
+  opener.addEventListener('click', () => {
+    if (menuDialog.open) menuDialog.close();
+    renderHistory();
+    logDialog.showModal();
+    battleLog.scrollTop = 0;
+  });
+}
 byId('cancel-new').addEventListener('click', () => newDialog.close());
 for (const dialog of [rulesDialog, newDialog, menuDialog, logDialog]) {
   dialog.addEventListener('close', scheduleBot);
