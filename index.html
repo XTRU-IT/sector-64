@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-field="concrete">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -62,11 +62,38 @@
           </div>
         </fieldset>
         <fieldset class="settings-group">
-          <legend>Цвета</legend>
+          <legend>Поле</legend>
+          <div class="field-options">
+            <label class="field-card">
+              <input type="radio" name="field" value="blue-desert">
+              <span class="field-swatch" data-field="blue-desert" aria-hidden="true"></span>
+              <span>Синяя пустыня</span>
+            </label>
+            <label class="field-card">
+              <input type="radio" name="field" value="red-sand">
+              <span class="field-swatch" data-field="red-sand" aria-hidden="true"></span>
+              <span>Красный песок</span>
+            </label>
+            <label class="field-card">
+              <input type="radio" name="field" value="yellow-desert">
+              <span class="field-swatch" data-field="yellow-desert" aria-hidden="true"></span>
+              <span>Жёлтая пустыня</span>
+            </label>
+            <label class="field-card">
+              <input type="radio" name="field" value="concrete" checked>
+              <span class="field-swatch" data-field="concrete" aria-hidden="true"></span>
+              <span>Бетон</span>
+            </label>
+            <label class="field-card field-card-random">
+              <input type="radio" name="field" value="random" aria-describedby="random-field-help">
+              <span>Случайное поле</span>
+              <small id="random-field-help">При новой партии</small>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="settings-group">
+          <legend>Цвета отрядов</legend>
           <div class="settings-grid">
-            <label>Поле <select name="field">
-              <option value="sector">Сектор</option><option value="slate">Сланец</option><option value="sand">Песок</option>
-            </select></label>
             <label>Кобальт <select name="blueColor">
               <option value="cobalt">Голубой</option><option value="jade">Мятный</option><option value="violet">Фиолетовый</option>
             </select></label>

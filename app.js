@@ -3,7 +3,7 @@ import {
   BASES, newGame, robotAt, SIZE, skipBonus, TEAMS, trophyValue,
 } from './rules.js';
 import { botAction } from './bot.js';
-import { loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
+import { fieldForMatch, loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
 import { MODULES, moduleGraphic } from './robot-art.js';
 
 const ICONS = {
@@ -83,7 +83,6 @@ function place(node, index) {
 
 function renderAppearance() {
   const root = document.documentElement;
-  root.dataset.field = settings.field;
   for (const team of Object.keys(TEAMS)) {
     const { hex } = palette(settings, team);
     const rgb = hex.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16)).join(' ');
@@ -476,15 +475,17 @@ settingsForm.addEventListener('change', event => {
   const { name, value, checked } = event.target;
   const team = settingsForm.elements.kitTeam.value;
   if (name === 'kitTeam') { renderSettings(); return; }
-  if (name === 'music' || name === 'sounds') {
+  if (name === 'field') {
+    settings.field = value;
+    if (value !== 'random') document.documentElement.dataset.field = value;
+  } else if (name === 'music' || name === 'sounds') {
     settings[name] = checked;
     updateSound(settings);
     if (name === 'sounds' && checked) {
       setTimeout(() => playSound(settings, { kind: 'move' }), 100);
     }
   } else {
-    if (name === 'field') settings.field = value;
-    else if (name === 'blueColor') settings.colors.blue = value;
+    if (name === 'blueColor') settings.colors.blue = value;
     else if (name === 'redColor') settings.colors.red = value;
     else settings.parts[team][name] = Number(value);
     renderAppearance();
@@ -512,6 +513,7 @@ function start(first) {
   botWorker?.terminate();
   botWorker = null;
   state = newGame(first);
+  document.documentElement.dataset.field = fieldForMatch(settings.field);
   recentPositions.length = 0;
   rememberPosition();
   focusedIndex = first === 'blue' ? 5 : 40;

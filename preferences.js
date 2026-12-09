@@ -6,20 +6,24 @@ export const palettes = {
   red: { magma: { hex: '#ff887a', hue: 0 }, amber: { hex: '#ffd16e', hue: 32 }, rose: { hex: '#ff94cf', hue: -45 } },
 };
 const standardColors = { blue: 'cobalt', red: 'magma' };
-const fields = ['sector', 'slate', 'sand'];
+const fields = ['blue-desert', 'red-sand', 'yellow-desert', 'concrete'];
+const previousFields = { sector: 'concrete', slate: 'concrete', sand: 'yellow-desert' };
 const parts = ['head', 'body', 'legs'];
 const standardParts = () => ({ head: 0, body: 0, legs: 0 });
 
 export function loadPreferences() {
   let stored;
   try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
+  const field = stored?.field;
   const settings = {
     music: stored?.music === true,
     sounds: stored?.sounds === true,
-    field: fields.includes(stored?.field) ? stored.field : 'sector',
+    field: 'concrete',
     colors: {},
     parts: {},
   };
+  if (field === 'random' || fields.includes(field)) settings.field = field;
+  else if (Object.hasOwn(previousFields, field)) settings.field = previousFields[field];
   for (const team of Object.keys(palettes)) {
     const color = stored?.colors?.[team];
     settings.colors[team] = Object.hasOwn(palettes[team], color) ? color : standardColors[team];
@@ -31,6 +35,10 @@ export function loadPreferences() {
     settings.parts[team] = kit;
   }
   return settings;
+}
+
+export function fieldForMatch(field) {
+  return field === 'random' ? fields[Math.floor(Math.random() * fields.length)] : field;
 }
 
 export function storePreferences(settings) {
