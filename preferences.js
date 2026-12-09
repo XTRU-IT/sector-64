@@ -1,3 +1,5 @@
+import { assembledRobot } from './robot-art.js';
+
 const STORAGE_KEY = 'sector64.preferences';
 export const palettes = {
   blue: { cobalt: { hex: '#70dcff', hue: 0 }, jade: { hex: '#78efac', hue: -42 }, violet: { hex: '#c4a4ff', hue: 60 } },
@@ -40,91 +42,7 @@ export function palette(settings, team) {
 }
 
 export function robotGraphic(settings, team) {
-  const kit = settings.parts[team];
-  const { hex, hue } = palette(settings, team);
-  if (!kit.head && !kit.body && !kit.legs) {
-    const image = document.createElement('img');
-    image.src = `./assets/${team}.webp`;
-    image.alt = '';
-    image.draggable = false;
-    image.style.setProperty('--sprite-hue', `${hue}deg`);
-    return image;
-  }
-
-  const graphic = document.createElement('canvas');
-  graphic.width = graphic.height = 36;
-  graphic.setAttribute('aria-hidden', 'true');
-  const paint = graphic.getContext('2d');
-  if (!paint) return graphic;
-  const dark = '#111622', shade = '#37445c', plates = '#8291a7', light = '#c9d8e6';
-  function rect(color, x, y, w, h) {
-    paint.fillStyle = color;
-    paint.fillRect(x, y, w, h);
-  }
-  function poly(color, points) {
-    paint.fillStyle = color;
-    paint.beginPath();
-    for (const [x, y] of points) paint.lineTo(x, y);
-    paint.closePath();
-    paint.fill();
-  }
-  if (kit.legs === 1) {
-    rect(dark, 5, 23, 26, 11);
-    rect(shade, 5, 25, 26, 6);
-    rect(plates, 7, 26, 22, 3);
-    for (let x = 8; x < 29; x += 5) rect(dark, x, 28, 2, 4);
-    rect(hex, 5, 24, 26, 1);
-  } else if (kit.legs === 2) {
-    poly(dark, [[7,23],[29,23],[34,28],[29,32],[7,32],[2,28]]);
-    rect(shade, 7, 26, 22, 4);
-    rect(hex, 6, 30, 7, 2);
-    rect(hex, 23, 30, 7, 2);
-    rect(light, 9, 33, 2, 2);
-    rect(light, 25, 33, 2, 2);
-  } else {
-    for (const x of [9, 21]) {
-      rect(dark, x - 1, 22, 8, 12);
-      rect(plates, x, 23, 5, 7);
-      rect(shade, x - 2, 30, 9, 3);
-      rect(hex, x, 29, 5, 1);
-    }
-  }
-
-  const widths = [10, 13, 9];
-  const width = widths[kit.body];
-  poly(dark, [[18-width,15],[22+width,15],[22+width,24],[25,28],[10,28],[8-width/3,23]]);
-  poly(shade, [[19-width,16],[19+width,16],[24,27],[11,27]]);
-  poly(plates, [[19-width,16],[19+width,16],[24,21],[12,21]]);
-  rect(hex, 15, 20, 6, 4);
-  rect(light, 17, 20, 2, 1);
-  rect(dark, 4, 17, 5, 9);
-  rect(shade, 5, 17, 4, 5);
-  rect(hex, 5, 21, 3, 1);
-  rect(dark, 28, 17, 5, 9);
-  rect(plates, 29, 17, 3, 5);
-  rect(hex, 29, 21, 3, 1);
-
-  if (kit.head === 1) {
-    poly(dark, [[10,8],[14,5],[24,5],[28,8],[28,15],[10,15]]);
-    rect(plates, 14, 6, 10, 3);
-    rect(shade, 11, 12, 16, 3);
-    rect(hex, 12, 10, 14, 2);
-    rect(light, 15, 10, 6, 1);
-  } else if (kit.head === 2) {
-    rect(dark, 12, 5, 13, 11);
-    rect(plates, 13, 5, 11, 4);
-    rect(shade, 13, 9, 10, 6);
-    rect(hex, 15, 10, 7, 2);
-    rect(light, 24, 2, 1, 5);
-    rect(hex, 23, 1, 3, 2);
-  } else {
-    rect(dark, 11, 7, 15, 9);
-    rect(plates, 12, 7, 13, 4);
-    rect(shade, 13, 11, 11, 4);
-    rect(hex, 14, 11, 9, 2);
-    rect(light, 16, 11, 5, 1);
-  }
-  return graphic;
+  return assembledRobot(team, settings.parts[team], palette(settings, team).hue);
 }
 
 let audioContext;

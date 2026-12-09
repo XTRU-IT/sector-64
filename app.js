@@ -4,6 +4,7 @@ import {
 } from './rules.js';
 import { botAction } from './bot.js';
 import { loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
+import { MODULES, moduleGraphic } from './robot-art.js';
 
 const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
@@ -31,6 +32,8 @@ const settingsDialog = byId('settings-dialog');
 const settingsForm = byId('settings-form');
 const preview = byId('robot-preview');
 const settings = loadPreferences();
+const moduleSwatches = [];
+let swatchPalette;
 const skipButton = document.querySelector('[data-skip-bonus]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -95,9 +98,45 @@ function renderAppearance() {
 
 function renderPreview() {
   const team = settingsForm.elements.kitTeam.value;
+  const { hue } = palette(settings, team);
   preview.className = `robot-preview ${team}`;
   preview.setAttribute('aria-label', `Внешний вид робота отряда «${TEAMS[team].name}»`);
   preview.replaceChildren(robotGraphic(settings, team));
+  const key = `${team}/${hue}`;
+  if (key !== swatchPalette) {
+    for (const { slot, module } of moduleSwatches) slot.replaceChildren(moduleGraphic(team, module, hue));
+    swatchPalette = key;
+  }
+}
+
+function populateConstructor() {
+  const slots = byId('builder-parts');
+  for (const [part, title] of Object.entries({ head: 'Голова', body: 'Торс', legs: 'Шасси' })) {
+    const group = document.createElement('fieldset');
+    group.className = 'module-group';
+    const legend = document.createElement('legend');
+    legend.textContent = title;
+    group.append(legend);
+    const options = document.createElement('div');
+    options.className = 'module-options';
+    for (const module of MODULES[part]) {
+      const card = document.createElement('label');
+      card.className = 'module-card';
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = part;
+      input.value = module.id;
+      const slot = document.createElement('span');
+      slot.className = 'module-art';
+      const name = document.createElement('span');
+      name.textContent = module.name;
+      card.append(input, slot, name);
+      options.append(card);
+      moduleSwatches.push({ slot, module });
+    }
+    group.append(options);
+    slots.append(group);
+  }
 }
 
 function renderSettings() {
@@ -485,5 +524,7 @@ function start(first) {
   renderTurn();
   renderBases();
 }
+populateConstructor();
+renderSettings();
 renderAppearance();
 start('blue');
