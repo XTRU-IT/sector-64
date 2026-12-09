@@ -14,7 +14,11 @@
       <div class="identity"><span class="brand-mark" data-icon="brand"></span> СЕКТОР<span class="brand-number">64</span></div>
       <div class="top-actions">
         <span id="mode-label">Два игрока</span>
-        <button id="menu-button" class="button button-ghost" type="button" aria-haspopup="dialog" data-open-menu>Меню <span data-icon="chevron"></span></button>
+        <button class="button button-ghost icon-button mobile-only" type="button" aria-label="Новая игра" aria-haspopup="dialog" data-open-new><span data-icon="reset"></span></button>
+        <button class="button button-ghost icon-button mobile-only" type="button" aria-label="Обучение" aria-haspopup="dialog" data-open-rules><span data-icon="book"></span></button>
+        <button id="menu-button" class="button button-ghost" type="button" aria-label="Меню" aria-haspopup="dialog">
+          <span class="desktop-menu-label">Меню</span><span class="desktop-menu-label" data-icon="chevron"></span><span class="mobile-only" data-icon="menu"></span>
+        </button>
       </div>
     </div>
   </header>
@@ -22,13 +26,11 @@
   <main class="shell game-layout" aria-label="Поле боя">
     <section id="turn-panel" class="panel turn-panel blue" aria-label="Текущий ход">
       <div role="status" aria-atomic="true">
-        <span id="turn-badge" class="turn-badge">Кобальт</span>
         <p class="turn-meta"><span id="turn-label">Ход 01 · Кобальт</span></p>
         <h1 id="turn-title" tabindex="-1">Выберите робота</h1>
         <p id="turn-hint" hidden></p>
       </div>
-      <button id="skip-button" class="button button-ghost skip-button" aria-label="Пропустить бонус" hidden>Пропустить</button>
-      <button id="mobile-menu-button" class="button button-ghost" type="button" aria-haspopup="dialog" data-open-menu>Меню <span data-icon="chevron"></span></button>
+      <button id="skip-button" class="button button-ghost skip-button" type="button" aria-label="Пропустить бонус" data-skip-bonus hidden>Пропустить</button>
     </section>
 
     <section class="panel summary-panel" aria-label="Состояние партии">
@@ -50,7 +52,8 @@
       <p id="match-goal" class="match-goal">Заберите последний артефакт или уничтожьте вражеский отряд.</p>
     </section>
 
-    <section class="panel board-panel" aria-label="Игровое поле">
+    <section class="panel board-panel" aria-label="Игровое поле" data-team="blue">
+      <div id="board-status" class="mobile-only board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Кобальт</div>
       <div class="board-frame">
         <div class="col-labels" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
         <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
@@ -71,7 +74,7 @@
     <section class="panel log-panel" aria-labelledby="latest-title">
       <div class="log-header">
         <h2 id="latest-title">Последнее действие</h2>
-        <button id="log-button" class="button button-ghost" type="button" aria-haspopup="dialog" data-open-log>Журнал <span data-icon="log"></span></button>
+        <button id="log-button" class="button button-ghost" type="button" aria-haspopup="dialog">Журнал <span data-icon="log"></span></button>
       </div>
       <div id="latest-event" role="status" aria-atomic="true"></div>
       <ol id="recent-events" class="event-list" aria-label="Предыдущие действия"></ol>
@@ -80,12 +83,10 @@
 
   <dialog id="menu-dialog" aria-labelledby="menu-title">
     <div class="dialog-heading"><h2 id="menu-title">Меню игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
-    <p id="mobile-mode-label" class="mobile-only menu-mode"></p>
-    <div id="mobile-menu-summary" class="mobile-only menu-summary"></div>
     <div class="menu-actions">
-      <button class="button button-ghost mobile-only" type="button" aria-haspopup="dialog" data-open-log><span data-icon="log"></span> Журнал</button>
-      <button id="rules-button" class="button button-ghost"><span data-icon="book"></span> Правила</button>
-      <button id="new-button" class="button button-primary"><span data-icon="reset"></span> Новая игра</button>
+      <button class="button button-ghost mobile-only" type="button" data-skip-bonus hidden>Пропустить бонус</button>
+      <button id="rules-button" class="button button-ghost" type="button" data-open-rules><span data-icon="book"></span> Правила</button>
+      <button id="new-button" class="button button-primary" type="button" data-open-new><span data-icon="reset"></span> Новая игра</button>
     </div>
   </dialog>
 
@@ -118,6 +119,7 @@
           <dd>
             <img src="./assets/rules/artifact.webp" width="624" height="256" alt="Робот входит на клетку с пирамидкой. Артефакт исчезает, а рядом с роботом появляется отметка «+1».">
             Встаньте на клетку с артефактом, чтобы получить очко и раскрыть бонус. Это может быть дополнительный шаг, выстрел или ещё одно очко.
+            <p class="mobile-only rules-mobile-note">Доступное бонусное действие можно пропустить через меню.</p>
           </dd>
         </div>
         <div>

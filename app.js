@@ -7,6 +7,7 @@ import { botAction } from './bot.js';
 const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
   book: '<path d="M12 6a6 6 0 0 0-5-2H3v14h4a6 6 0 0 1 5 2 6 6 0 0 1 5-2h4V4h-4a6 6 0 0 0-5 2Zm0 0v14"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/>',
@@ -27,12 +28,12 @@ const turnPanel = byId('turn-panel');
 const battleLog = byId('battle-log');
 const logDialog = byId('log-dialog');
 const menuDialog = byId('menu-dialog');
-const mobileMenuSummary = byId('mobile-menu-summary');
-const boardSummary = document.querySelector('.summary-panel');
+const boardStatus = byId('board-status');
+const boardPanel = boardStatus.closest('.board-panel');
 const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
 const newForm = byId('new-form');
-const skipButton = byId('skip-button');
+const skipButtons = document.querySelectorAll('[data-skip-bonus]');
 const artifactSlots = byId('artifact-track').querySelectorAll('i');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -149,8 +150,11 @@ function resultTitle(result) {
 
 function renderTurn(blocked = null) {
   const { turn, turnNumber, result, bonus } = state;
-  turnPanel.className = `panel turn-panel ${result ? result.winner ?? 'neutral' : turn}`;
-  byId('turn-badge').textContent = result && !result.winner ? 'Ничья' : TEAMS[result?.winner ?? turn].name;
+  const team = result ? result.winner ?? 'neutral' : turn;
+  turnPanel.className = `panel turn-panel ${team}`;
+  boardPanel.dataset.team = team;
+  const status = result ? resultTitle(result) : `Ход · ${TEAMS[turn].name}`;
+  if (boardStatus.textContent !== status) boardStatus.textContent = status;
   byId('turn-label').textContent = result ? 'Партия окончена' :
     `Ход ${String(turnNumber).padStart(2, '0')} · ${TEAMS[turn].name}`;
   let title = 'Выберите робота';
@@ -176,8 +180,10 @@ function renderTurn(blocked = null) {
   byId('turn-title').textContent = title;
   byId('turn-hint').textContent = hint;
   byId('turn-hint').hidden = !hint;
-  skipButton.hidden = !bonus || botTurn() || Boolean(result);
-  skipButton.disabled = locked;
+  for (const button of skipButtons) {
+    button.hidden = !bonus || botTurn() || Boolean(result);
+    button.disabled = locked;
+  }
 }
 
 function renderSummary() {
@@ -195,14 +201,6 @@ function renderSummary() {
   byId('match-goal').textContent = remaining.length === 1 && !state.result
     ? `Последний артефакт на ${coordinate(Number(remaining[0]))}. Взятие принесёт победу.`
     : 'Заберите последний артефакт или уничтожьте вражеский отряд.';
-  if (menuDialog.open) renderMenuSummary();
-}
-
-function renderMenuSummary() {
-  const copy = document.createDocumentFragment();
-  for (const child of boardSummary.children) copy.append(child.cloneNode(true));
-  for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
-  mobileMenuSummary.replaceChildren(copy);
 }
 
 function eventContent(entry) {
@@ -240,7 +238,10 @@ function renderResult() {
     byId('turn-title').focus({ preventScroll: true });
   });
   resultPanel.append(card);
-  if (!document.querySelector('dialog[open]')) restart.focus({ preventScroll: true });
+  if (!document.querySelector('dialog[open]')) {
+    const finish = resultPanel.getClientRects().length ? restart : boardStatus;
+    finish.focus({ preventScroll: true });
+  }
 }
 
 function animate(event) {
@@ -383,7 +384,7 @@ function perform(id, to) {
   locked = true;
   renderBoard();
   animate(event);
-  skipButton.disabled = true;
+  for (const button of skipButtons) button.disabled = true;
   if (keyboardOnBoard && !state.result) cells[to].focus({ preventScroll: true });
   setTimeout(() => {
     if (currentGame !== generation) return;
@@ -461,37 +462,36 @@ function passBonus() {
   scheduleBot();
 }
 
-skipButton.addEventListener('click', () => {
-  if (!botTurn()) passBonus();
-});
+for (const button of skipButtons) {
+  button.addEventListener('click', () => {
+    if (botTurn()) return;
+    if (menuDialog.open) menuDialog.close();
+    passBonus();
+  });
+}
 
 function openNew() {
   newForm.elements.mode.value = mode;
   newDialog.showModal();
 }
-for (const opener of document.querySelectorAll('[data-open-menu]')) {
-  opener.addEventListener('click', () => {
-    byId('mobile-mode-label').textContent = byId('mode-label').textContent;
-    renderMenuSummary();
-    menuDialog.showModal();
-  });
-}
-byId('rules-button').addEventListener('click', () => {
-  menuDialog.close();
-  rulesDialog.showModal();
-});
-byId('new-button').addEventListener('click', () => {
-  menuDialog.close();
-  openNew();
-});
-for (const opener of document.querySelectorAll('[data-open-log]')) {
+byId('menu-button').addEventListener('click', () => menuDialog.showModal());
+for (const opener of document.querySelectorAll('[data-open-rules]')) {
   opener.addEventListener('click', () => {
     if (menuDialog.open) menuDialog.close();
-    renderHistory();
-    logDialog.showModal();
-    battleLog.scrollTop = 0;
+    rulesDialog.showModal();
   });
 }
+for (const opener of document.querySelectorAll('[data-open-new]')) {
+  opener.addEventListener('click', () => {
+    if (menuDialog.open) menuDialog.close();
+    openNew();
+  });
+}
+byId('log-button').addEventListener('click', () => {
+  renderHistory();
+  logDialog.showModal();
+  battleLog.scrollTop = 0;
+});
 byId('cancel-new').addEventListener('click', () => newDialog.close());
 for (const dialog of [rulesDialog, newDialog, menuDialog, logDialog]) {
   dialog.addEventListener('close', scheduleBot);
