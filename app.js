@@ -578,6 +578,7 @@ function start() {
   botWorker?.terminate();
   botWorker = null;
   state = newGame();
+  boardPanel.dataset.mode = mode;
   document.documentElement.dataset.field = fieldForMatch(settings.field);
   recentPositions.length = 0;
   rememberPosition();

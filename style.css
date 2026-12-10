@@ -109,6 +109,11 @@ svg { width: 18px; height: 18px; flex: none; }
 }
 .board-panel[data-team="blue"] { --edge-rgb: var(--blue-rgb); }
 .board-panel[data-team="red"] { --edge-rgb: var(--red-rgb); }
+.board-panel[data-mode="bot"] {
+  --blue: #b9b9b9;
+  --blue-rgb: 185 185 185;
+}
+.board-panel[data-mode="bot"] .token.blue { --sprite-saturation: 0; }
 .board-status {
   min-height: 1.25em;
   width: fit-content;
@@ -253,7 +258,7 @@ svg { width: 18px; height: 18px; flex: none; }
   box-shadow: 0 0 13px rgb(var(--team-rgb) / .12), inset 0 0 7px rgb(var(--team-rgb) / .18);
   transform: perspective(35px) rotateX(27deg);
 }
-.piece img, .piece canvas { position: absolute; inset: 3% 3% auto; width: 94%; height: 91%; object-fit: contain; filter: hue-rotate(var(--sprite-hue, 0deg)) drop-shadow(0 3px 3px #090912cf); user-select: none; }
+.piece img, .piece canvas { position: absolute; inset: 3% 3% auto; width: 94%; height: 91%; object-fit: contain; filter: hue-rotate(var(--sprite-hue, 0deg)) saturate(var(--sprite-saturation, 1)) drop-shadow(0 3px 3px #090912cf); user-select: none; }
 .token.selected .piece { filter: drop-shadow(0 0 5px rgb(var(--team-rgb) / .58)); }
 .token.selected .piece::before { border-width: 2px; border-color: var(--team-color); }
 .token.moving .piece > :is(img, canvas) { animation: step-hop 230ms ease-out; }
