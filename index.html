@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101019">
+  <meta name="theme-color" content="#272b3b">
   <title>Сектор 64 — тактическая игра</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
@@ -15,14 +15,17 @@
       <div class="top-actions">
         <button class="button button-ghost icon-button" type="button" aria-label="Новая игра" aria-haspopup="dialog" data-open-new><span data-icon="reset"></span></button>
         <button class="button button-ghost icon-button" type="button" aria-label="Обучение" aria-haspopup="dialog" data-open-rules><span data-icon="book"></span></button>
-        <button id="menu-button" class="button button-ghost icon-button" type="button" aria-label="Меню" aria-haspopup="dialog"><span data-icon="menu"></span></button>
+        <button id="menu-button" class="button button-ghost icon-button" type="button" aria-label="Настройки" aria-haspopup="dialog"><span data-icon="menu"></span></button>
       </div>
     </div>
   </header>
 
   <main class="shell game-layout" aria-label="Поле боя">
     <section class="board-panel" aria-label="Игровое поле" data-team="red">
-      <div id="board-status" class="board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Магма</div>
+      <div class="turn-summary">
+        <div id="board-status" class="board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Магма</div>
+        <div id="shot-result" class="shot-result" role="status" aria-atomic="true"></div>
+      </div>
       <div id="rival-bonuses" class="bonus-strip" role="group" aria-label="Бонусы соперника">
         <span class="bonus-team"></span>
       </div>
@@ -34,7 +37,6 @@
           <div id="bases" class="bases" aria-hidden="true"></div>
           <div id="objects" class="objects" aria-hidden="true"></div>
           <div id="effects" class="effects" aria-hidden="true"></div>
-
         </div>
       </div>
       <div id="own-bonuses" class="bonus-strip" role="group" aria-label="Свои бонусы">
@@ -43,15 +45,6 @@
       </div>
     </section>
   </main>
-
-  <dialog id="menu-dialog" aria-labelledby="menu-title">
-    <div class="dialog-heading"><h2 id="menu-title">Меню игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
-    <div class="menu-actions">
-      <button id="settings-button" class="button button-ghost" type="button"><span data-icon="settings"></span> Настройки</button>
-      <button id="rules-button" class="button button-ghost" type="button" data-open-rules><span data-icon="book"></span> Правила</button>
-      <button id="new-button" class="button button-primary" type="button" data-open-new><span data-icon="reset"></span> Новая игра</button>
-    </div>
-  </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="dialog-heading">
@@ -91,9 +84,8 @@
               <span>Бетон</span>
             </label>
             <label class="field-card field-card-random">
-              <input type="radio" name="field" value="random" aria-describedby="random-field-help">
-              <span>Случайное поле</span>
-              <small id="random-field-help">При новой партии</small>
+              <input type="radio" name="field" value="random">
+              <span>Случайное на партию</span>
             </label>
           </div>
         </fieldset>
@@ -115,43 +107,42 @@
       </form>
     </div>
     <div class="settings-footer">
-      <a class="button button-ghost" href="https://github.com/XTRU-IT/sector-64/issues/new" target="_blank" rel="noopener noreferrer">Поддержка на GitHub</a>
+      <a class="button button-ghost" href="https://github.com/XTRU-IT/sector-64/issues/new" target="_blank" rel="noopener noreferrer">Поддержка</a>
       <form method="dialog"><button class="button button-primary">К игре</button></form>
     </div>
   </dialog>
 
   <dialog id="rules-dialog" aria-labelledby="rules-title">
-    <div class="dialog-heading"><h2 id="rules-title">Правила игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <div class="dialog-heading"><h2 id="rules-title">Правила</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <div class="rules-body" role="region" aria-label="Правила и схемы" tabindex="0">
-      <p>Два отряда по восемь роботов сражаются на поле 8 × 8. База «Кобальта» находится на H1, база «Магмы» — на A8. Первый ход у нижнего отряда «Магма».</p>
+      <p>Первой ходит «Магма». Базы — A8 у «Магмы» и H1 у «Кобальта».</p>
       <dl class="rules-list">
         <div>
           <dt>Шаг</dt>
           <dd>
             <img src="./assets/rules/step.webp" width="624" height="256" alt="Робот в центре. Стрелки указывают на четыре соседние клетки по сторонам.">
-            Выберите своего робота и переместите его на одну свободную клетку по горизонтали или вертикали.
+            Шагните на свободную клетку по горизонтали или вертикали.
           </dd>
         </div>
         <div>
           <dt>Атака</dt>
           <dd>
             <img src="./assets/rules/attack.webp" width="624" height="256" alt="При попадании атакующий робот занимает клетку цели.">
-            Выберите соседнюю клетку с противником. Шанс попадания — 50%. При попадании ваш робот занимает клетку цели, а противник покидает поле. При промахе оба остаются на месте, действие расходуется.
+            Выстрелите в соседнего врага. При попадании (50%) займёте его клетку. Промах расходует действие, роботы остаются на месте.
           </dd>
         </div>
         <div>
           <dt>Артефакт</dt>
           <dd>
             <img src="./assets/rules/artifact.webp" width="624" height="256" alt="Робот входит на клетку с пирамидкой. Трофей отправляется на базу.">
-            На поле восемь пирамидок. Каждая даёт один трофей, который сразу отправляется на базу. В трёх скрыт дополнительный ход, в трёх — выстрел.
-            <p class="rules-note">Бонусы хранятся на кнопках под полем. Нажмите кнопку и примените бонус к любому своему роботу в свой ход, до или после обычного действия. Неиспользованные бонусы остаются на следующие ходы. Запас соперника показан над полем.</p>
+            В каждой из восьми пирамидок один трофей. В трёх есть доп. ход, в трёх — доп. выстрел. Бонус можно сохранить или применить кнопкой под полем к любому своему роботу до или после обычного действия.
           </dd>
         </div>
         <div>
           <dt>Победа</dt>
           <dd>
             <img src="./assets/rules/victory.webp" width="624" height="256" alt="Робот захватывает базу соперника и забирает оставленные там трофеи.">
-            Войдите на базу соперника с трофеями, чтобы забрать их все и победить. Пустую базу можно занять. Победу также приносит уничтожение всех вражеских роботов.
+            Захватите базу соперника с трофеями или уничтожьте всех его роботов.
           </dd>
         </div>
       </dl>
@@ -162,12 +153,11 @@
   <dialog id="new-dialog" aria-labelledby="new-title">
     <div class="dialog-heading"><h2 id="new-title">Новая игра</h2><form id="close-new" method="dialog" hidden><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <form id="new-form">
-      <fieldset class="mode-options">
-        <legend>Выберите режим</legend>
-        <label><input type="radio" name="mode" value="local" checked><span><strong>Дуэль</strong><small>Ходите по очереди на одном устройстве.</small></span></label>
-        <label><input type="radio" name="mode" value="bot"><span><strong>Против бота</strong><small>Очень высокая сложность. Вы ходите первыми за «Магму».</small></span></label>
+      <fieldset class="mode-options" aria-label="Режим игры">
+        <label><input type="radio" name="mode" value="local" checked><strong>Дуэль</strong></label>
+        <label><input type="radio" name="mode" value="bot"><strong>Против бота</strong></label>
       </fieldset>
-      <div class="dialog-actions"><button type="button" class="button button-ghost" id="cancel-new" hidden>Отмена</button><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
+      <div class="dialog-actions"><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
     </form>
   </dialog>
 </body>

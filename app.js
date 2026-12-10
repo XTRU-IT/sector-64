@@ -10,7 +10,6 @@ const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
   book: '<path d="M12 6a6 6 0 0 0-5-2H3v14h4a6 6 0 0 1 5 2 6 6 0 0 1 5-2h4V4h-4a6 6 0 0 0-5 2Zm0 0v14"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
-  settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#191925"/><circle cx="15" cy="12" r="2" fill="#191925"/><circle cx="9" cy="18" r="2" fill="#191925"/>',
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>',
@@ -24,8 +23,8 @@ const byId = id => document.getElementById(id);
 const board = byId('board');
 const objects = byId('objects');
 const effects = byId('effects');
-const menuDialog = byId('menu-dialog');
 const boardStatus = byId('board-status');
+const shotResult = byId('shot-result');
 const boardPanel = boardStatus.closest('.board-panel');
 const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
@@ -298,10 +297,12 @@ function renderTurn() {
     status = 'Ничья';
   } else if (activeBonus) {
     status = `${name} · ${BONUSES[activeBonus]}`;
-  } else if (lastAction?.kind === 'attack') {
-    status += lastAction.missed ? ' · Промах' : ' · Попадание';
   }
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
+  const shot = !result && lastAction?.kind === 'attack' ? lastAction : null;
+  const report = shot ? `${TEAMS[shot.team].name} · ${shot.missed ? 'Промах' : 'Попадание'}` : '';
+  if (shot) shotResult.dataset.owner = shot.team;
+  if (shotResult.textContent !== report) shotResult.textContent = report;
   renderBonusStrips();
 }
 
@@ -516,23 +517,11 @@ function openNew() {
   newDialog.showModal();
 }
 newDialog.addEventListener('cancel', event => { if (!mode) event.preventDefault(); });
-byId('menu-button').addEventListener('click', () => menuDialog.showModal());
-for (const opener of document.querySelectorAll('[data-open-rules]')) {
-  opener.addEventListener('click', () => {
-    if (menuDialog.open) menuDialog.close();
-    rulesDialog.showModal();
-  });
-}
-for (const opener of document.querySelectorAll('[data-open-new]')) {
-  opener.addEventListener('click', () => {
-    if (menuDialog.open) menuDialog.close();
-    openNew();
-  });
-}
-byId('settings-button').addEventListener('click', () => {
+document.querySelector('[data-open-rules]').addEventListener('click', () => rulesDialog.showModal());
+document.querySelector('[data-open-new]').addEventListener('click', openNew);
+byId('menu-button').addEventListener('click', () => {
   settingsTeam = playerTeam();
   renderSettings();
-  menuDialog.close();
   settingsDialog.showModal();
 });
 settingsForm.addEventListener('change', event => {
@@ -557,15 +546,13 @@ settingsForm.addEventListener('change', event => {
   storePreferences(settings);
 });
 document.addEventListener('visibilitychange', () => updateSound(settings));
-byId('cancel-new').addEventListener('click', () => newDialog.close());
-for (const dialog of [rulesDialog, newDialog, menuDialog, settingsDialog]) {
+for (const dialog of [rulesDialog, newDialog, settingsDialog]) {
   dialog.addEventListener('close', scheduleBot);
 }
 newForm.addEventListener('submit', event => {
   event.preventDefault();
   mode = newForm.elements.mode.value;
   byId('close-new').hidden = false;
-  byId('cancel-new').hidden = false;
   newDialog.close();
   updateSound(settings);
   start();
