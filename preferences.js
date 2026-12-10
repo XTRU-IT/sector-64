@@ -54,78 +54,106 @@ export function robotGraphic(settings, team) {
   return assembledRobot(team, settings.parts[team], palette(settings, team).hue);
 }
 
+const stepSound = { url: './assets/audio/step.mp3', gain: .75 };
+const shotSounds = [
+  { url: './assets/audio/shot-1.mp3', gain: .44 },
+  { url: './assets/audio/shot-2.mp3', gain: .58 },
+  { url: './assets/audio/shot-3.mp3', gain: .32 },
+];
+const musicFile = './assets/audio/music.mp3';
+const effectBuffers = new Map();
+const playingEffects = new Map();
 let audioContext;
-let musicBus;
-let musicTimer;
-let musicStep = 0;
-const progression = [[43, 58, 62], [39, 55, 62], [46, 60, 65], [41, 58, 63]];
-const pulse = [1, null, 2, null, 1, 2, null, 2];
+let effectsBus;
+let music;
 
-function note(output, pitch, length, volume, type = 'sine', delay = 0, endPitch = pitch) {
+function loadEffect(url) {
+  if (!effectBuffers.has(url)) {
+    const request = fetch(url)
+      .then(response => {
+        if (!response.ok) throw new Error('Audio unavailable');
+        return response.arrayBuffer();
+      })
+      .then(bytes => audioContext.decodeAudioData(bytes))
+      .catch(() => {
+        effectBuffers.delete(url);
+        return null;
+      });
+    effectBuffers.set(url, request);
+  }
+  return effectBuffers.get(url);
+}
+
+function note(pitch, length, volume, type, delay) {
   const start = audioContext.currentTime + delay;
   const oscillator = audioContext.createOscillator();
   oscillator.type = type;
-  oscillator.frequency.setValueAtTime(440 * 2 ** ((pitch - 69) / 12), start);
-  oscillator.frequency.exponentialRampToValueAtTime(440 * 2 ** ((endPitch - 69) / 12), start + length);
+  oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
   const envelope = audioContext.createGain();
   envelope.gain.setValueAtTime(.0001, start);
   envelope.gain.exponentialRampToValueAtTime(volume, start + .025);
   envelope.gain.exponentialRampToValueAtTime(.0001, start + length);
-  oscillator.connect(envelope).connect(output);
+  oscillator.connect(envelope).connect(effectsBus);
   oscillator.start(start);
   oscillator.stop(start + length + .01);
 }
 
 export function updateSound(settings) {
+  const audible = !document.hidden;
+  if (music && (!audible || !settings.music)) music.pause();
+  if (effectsBus) effectsBus.gain.value = audible && settings.sounds ? 1 : 0;
+  if (!audible || (!settings.music && !settings.sounds)) return;
+
   const Audio = window.AudioContext ?? window.webkitAudioContext;
   if (!Audio) return;
-  if ((settings.music || settings.sounds) && !document.hidden) {
-    if (!audioContext) {
-      try { audioContext = new Audio(); } catch { return; }
-      musicBus = audioContext.createGain();
-      musicBus.connect(audioContext.destination);
-    }
-    audioContext.resume().catch(() => {});
+  if (!audioContext) {
+    try { audioContext = new Audio(); } catch { return; }
+    effectsBus = audioContext.createGain();
+    effectsBus.gain.value = settings.sounds ? 1 : 0;
+    effectsBus.connect(audioContext.destination);
   }
-  if (!audioContext) return;
+  if (audioContext.state !== 'running') audioContext.resume().catch(() => {});
 
-  if (settings.music && !document.hidden) {
-    musicBus.gain.value = 1;
-    if (musicTimer === undefined) {
-      musicTimer = setInterval(() => {
-        if (audioContext.state !== 'running') return;
-        const beat = musicStep % pulse.length;
-        const chord = progression[Math.floor(musicStep / pulse.length) % progression.length];
-        if (beat === 0 || beat === 4) note(musicBus, chord[0], 1.35, .038);
-        if (beat === 0) {
-          note(musicBus, chord[1], 2.5, .017, 'sine', .02);
-          note(musicBus, chord[2], 2.9, .014, 'sine', .07);
-        }
-        if (pulse[beat] !== null) note(musicBus, chord[pulse[beat]] + 12, .43, .021, 'triangle');
-        musicStep++;
-      }, 355);
-    }
-  } else {
-    clearInterval(musicTimer);
-    musicTimer = undefined;
-    musicBus.gain.value = 0;
+  if (settings.sounds) {
+    loadEffect(stepSound.url);
+    for (const shot of shotSounds) loadEffect(shot.url);
   }
+  if (!settings.music) return;
+  if (!music) {
+    music = new window.Audio(musicFile);
+    music.loop = true;
+    const volume = audioContext.createGain();
+    volume.gain.value = .23;
+    audioContext.createMediaElementSource(music).connect(volume).connect(audioContext.destination);
+  }
+  if (music.paused) music.play().catch(() => {});
 }
 
 export function playSound(settings, event, result) {
-  if (!settings.sounds || audioContext?.state !== 'running' || document.hidden) return;
-  const output = audioContext.destination;
-  if (event.kind === 'attack') {
-    note(output, 88, .18, .048, 'sawtooth', 0, 40);
-    note(output, 76, .27, .034, 'triangle', .02, 46);
-    if (!event.missed) note(output, 40, .15, .08, 'sine', .11, 27);
-  } else {
-    note(output, 49, .095, .052, 'triangle', 0, 36);
-    note(output, 78, .055, .029, 'sine', .035, 61);
-  }
+  if (!settings.sounds || !audioContext || document.hidden) return;
+  const { kind } = event;
+  const sound = kind === 'attack' ? shotSounds[Math.floor(Math.random() * shotSounds.length)] : stepSound;
+  loadEffect(sound.url).then(buffer => {
+    if (!buffer || !settings.sounds || document.hidden || audioContext.state !== 'running') return;
+    const source = audioContext.createBufferSource();
+    source.buffer = buffer;
+    const volume = audioContext.createGain();
+    volume.gain.value = sound.gain;
+    source.connect(volume).connect(effectsBus);
+    const previous = playingEffects.get(kind);
+    if (previous) previous.stop();
+    playingEffects.set(kind, source);
+    source.onended = () => {
+      if (playingEffects.get(kind) === source) playingEffects.delete(kind);
+      source.disconnect();
+      volume.disconnect();
+    };
+    source.start();
+  });
+  if (audioContext.state !== 'running') return;
   if (result?.winner) {
-    [60, 64, 67, 72].forEach((pitch, i) => note(output, pitch, .26, .055, 'triangle', .3 + i * .105));
+    [60, 64, 67, 72].forEach((pitch, i) => note(pitch, .26, .055, 'triangle', .3 + i * .105));
   } else if (event.artifact) {
-    [69, 76].forEach((pitch, i) => note(output, pitch, .2, .055, 'sine', .17 + i * .07));
+    [69, 76].forEach((pitch, i) => note(pitch, .2, .055, 'sine', .17 + i * .07));
   }
 }
