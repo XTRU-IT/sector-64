@@ -176,7 +176,16 @@ svg { width: 18px; height: 18px; flex: none; }
   margin: 0;
   width: 100%;
 }
-.col-labels, .row-labels { display: grid; font: 600 11px var(--mono); color: rgb(var(--edge-rgb) / .88); text-align: center; align-items: center; user-select: none; transition: color .22s; }
+.col-labels, .row-labels {
+  display: grid;
+  font: 600 11px var(--mono);
+  color: rgb(var(--edge-rgb));
+  color: color-mix(in srgb, rgb(var(--edge-rgb)) 82%, white);
+  text-align: center;
+  align-items: center;
+  user-select: none;
+  transition: color .22s;
+}
 .col-labels { grid-column: 2; grid-template-columns: repeat(8, 1fr); align-self: start; }
 .row-labels { grid-row: 2; grid-template-rows: repeat(8, 1fr); justify-items: start; padding-left: 2px; }
 .board-area {
