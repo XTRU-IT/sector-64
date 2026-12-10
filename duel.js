@@ -1,62 +1,51 @@
-import { ADJACENT, SIZE } from './rules.js';
+import { ADJACENT, HIT_CHANCE, SIZE } from './rules.js';
 
 const CELLS = SIZE ** 2;
 const POSITIONS = CELLS ** 2;
+const PLY_DISCOUNT = .97;
 const duels = new Map();
 
-// With no artifacts and one robot on each side, solve the two alternating
-// races together. A side can win by capturing or reaching its active base goal.
-function duelTable(goal, rivalGoal) {
-  const name = goal + '/' + rivalGoal;
-  if (duels.has(name)) return duels.get(name);
-  const values = new Int16Array(2 * POSITIONS);
-  const remaining = new Uint8Array(values.length);
-  const queue = [];
-  for (const [phase, destination] of [goal, rivalGoal].entries()) {
-    for (let us = 0; us < CELLS; us++) {
-      for (let them = 0; them < CELLS; them++) {
-        if (us === them) continue;
-        const key = phase * POSITIONS + us * CELLS + them;
-        const exits = ADJACENT[us];
-        if (exits.includes(them) || exits.includes(destination)) {
-          values[key] = 1;
-          queue.push(key);
-        } else {
-          remaining[key] = exits.length;
+function duelValue(values, phase, goal, us, them, to) {
+  const reply = (1 - phase) * POSITIONS + them * CELLS;
+  if (to === them) return HIT_CHANCE - (1 - HIT_CHANCE) * PLY_DISCOUNT * values[reply + us];
+  if (to === goal) return 1;
+  return -PLY_DISCOUNT * values[reply + to];
+}
+
+// A miss passes play with both robots still in place. Solve the discounted
+// position values together so a certain raid outranks a possible capture.
+export function duelPlan(goal, rivalGoal, us, them) {
+  const name = `${goal}/${rivalGoal}`;
+  let values = duels.get(name);
+  if (!values) {
+    values = new Float32Array(2 * POSITIONS);
+    let next = new Float32Array(values.length);
+    for (let round = 0; round < 128; round++) {
+      let change = 0;
+      for (const [phase, destination] of [goal, rivalGoal].entries()) {
+        for (let from = 0; from < CELLS; from++) {
+          for (let rival = 0; rival < CELLS; rival++) {
+            if (from === rival) continue;
+            const index = phase * POSITIONS + from * CELLS + rival;
+            let best = -Infinity;
+            for (const to of ADJACENT[from]) {
+              best = Math.max(best, duelValue(values, phase, destination, from, rival, to));
+            }
+            next[index] = best;
+            change = Math.max(change, Math.abs(best - values[index]));
+          }
         }
       }
+      [values, next] = [next, values];
+      if (change < .001) break;
     }
+    duels.set(name, values);
   }
-
-  for (let i = 0; i < queue.length; i++) {
-    const key = queue[i];
-    const phase = Math.floor(key / POSITIONS);
-    const us = Math.floor((key % POSITIONS) / CELLS);
-    const them = key % CELLS;
-    for (const previous of ADJACENT[them]) {
-      if (previous === us) continue;
-      const parent = (1 - phase) * POSITIONS + previous * CELLS + us;
-      if (values[parent]) continue;
-      if (values[key] < 0) values[parent] = 1 - values[key];
-      else if (--remaining[parent] === 0) values[parent] = -1 - values[key];
-      else continue;
-      queue.push(parent);
-    }
-  }
-  duels.set(name, values);
-  return values;
-}
-
-export function duelDistance(goal, rivalGoal, us, them) {
-  return duelTable(goal, rivalGoal)[us * CELLS + them];
-}
-
-export function duelStep(goal, rivalGoal, us, them) {
-  const values = duelTable(goal, rivalGoal);
-  const distance = values[us * CELLS + them];
+  let score = -Infinity;
+  let destination;
   for (const to of ADJACENT[us]) {
-    if (to === goal || to === them) return to;
-    const reply = values[POSITIONS + them * CELLS + to];
-    if (distance === (reply ? -Math.sign(reply) - reply : 0)) return to;
+    const value = duelValue(values, 0, goal, us, them, to);
+    if (value > score) { score = value; destination = to; }
   }
+  return { score, to: destination };
 }

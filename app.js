@@ -1,9 +1,9 @@
 import {
-  act, actionsFor, allActions, coordinate, positionKey, publicPosition,
-  BASES, newGame, robotAt, SIZE, skipBonus, TEAMS, trophyValue,
+  act, actionsFor, canUseBonus, coordinate, endTurn, other, positionKey, publicPosition,
+  BASES, BONUSES, newGame, robotAt, SIZE, TEAMS,
 } from './rules.js';
 import { botAction } from './bot.js';
-import { fieldForMatch, loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
+import { defaultBotAppearance, fieldForMatch, loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
 import { MODULES, moduleGraphic } from './robot-art.js';
 
 const ICONS = {
@@ -13,6 +13,8 @@ const ICONS = {
   settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#191925"/><circle cx="15" cy="12" r="2" fill="#191925"/><circle cx="9" cy="18" r="2" fill="#191925"/>',
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>',
+  attack: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -34,12 +36,14 @@ const preview = byId('robot-preview');
 const settings = loadPreferences();
 const moduleSwatches = [];
 let swatchPalette;
-const skipButton = document.querySelector('[data-skip-bonus]');
+const endButton = byId('end-turn');
+const bonusStrips = [byId('rival-bonuses'), byId('own-bonuses')];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 let state = newGame();
-let mode = 'local';
-let nextLocalFirst = 'red';
+let mode;
+let activeBonus = null;
+let settingsTeam = 'red';
 let selected = null;
 let locked = false;
 let generation = 0;
@@ -50,7 +54,7 @@ let pendingBot = null;
 let botRequest = 0;
 const recentPositions = [];
 let lastAction = null;
-let focusedIndex = 5;
+let focusedIndex = 40;
 
 const tokens = new Map();
 const relics = new Map();
@@ -81,22 +85,32 @@ function place(node, index) {
   node.style.setProperty('--y', Math.floor(index / SIZE));
 }
 
-function renderAppearance() {
+function playerTeam() {
+  return mode === 'bot' ? 'red' : state.turn;
+}
+
+function appearance(team) {
+  return mode === 'bot' && team === 'blue' ? defaultBotAppearance : settings;
+}
+
+function renderAppearance(updatePieces = true) {
   const root = document.documentElement;
   for (const team of Object.keys(TEAMS)) {
-    const { hex } = palette(settings, team);
+    const { hex } = palette(appearance(team), team);
     const rgb = hex.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16)).join(' ');
     root.style.setProperty(`--${team}`, hex);
     root.style.setProperty(`--${team}-rgb`, rgb);
   }
-  for (const robot of state.robots) {
-    tokens.get(robot.id)?.querySelector('.piece').replaceChildren(robotGraphic(settings, robot.team));
+  if (updatePieces) {
+    for (const robot of state.robots) {
+      tokens.get(robot.id)?.querySelector('.piece').replaceChildren(robotGraphic(appearance(robot.team), robot.team));
+    }
   }
   renderPreview();
 }
 
 function renderPreview() {
-  const team = settingsForm.elements.kitTeam.value;
+  const team = settingsTeam;
   const { hue } = palette(settings, team);
   preview.className = `robot-preview ${team}`;
   preview.setAttribute('aria-label', `Внешний вид робота отряда «${TEAMS[team].name}»`);
@@ -145,7 +159,10 @@ function renderSettings() {
   controls.field.value = settings.field;
   controls.blueColor.value = settings.colors.blue;
   controls.redColor.value = settings.colors.red;
-  const kit = settings.parts[controls.kitTeam.value];
+  byId('builder-title').textContent = `Конструктор · ${TEAMS[settingsTeam].name}`;
+  byId('blue-color').hidden = controls.blueColor.disabled = settingsTeam !== 'blue';
+  byId('red-color').hidden = controls.redColor.disabled = settingsTeam !== 'red';
+  const kit = settings.parts[settingsTeam];
   for (const [part, option] of Object.entries(kit)) controls.namedItem(part).value = option;
   renderPreview();
 }
@@ -182,7 +199,7 @@ function populateObjects() {
     token.dataset.id = robot.id;
     const piece = document.createElement('div');
     piece.className = 'piece';
-    piece.append(robotGraphic(settings, robot.team));
+    piece.append(robotGraphic(appearance(robot.team), robot.team));
     token.append(piece);
     place(token, robot.index);
     tokens.set(robot.id, token);
@@ -191,13 +208,56 @@ function populateObjects() {
 }
 
 function botTurn() {
-  return mode === 'bot' && state.turn === 'red' && !state.result;
+  return mode === 'bot' && state.turn === 'blue' && !state.result;
+}
+
+function populateBonusStrips() {
+  for (const [index, strip] of bonusStrips.entries()) {
+    for (const [kind, name] of Object.entries(BONUSES)) {
+      const item = document.createElement(index ? 'button' : 'span');
+      item.className = 'bonus-item';
+      item.dataset.bonus = kind;
+      item.innerHTML = `${icon(kind)}<span>${name}</span><b>0</b>`;
+      if (index) {
+        item.type = 'button';
+        item.addEventListener('click', () => {
+          activeBonus = activeBonus === kind ? null : kind;
+          if (selected && !actionsFor(state, selected, activeBonus).length) selected = null;
+          renderBoard();
+          renderTurn();
+        });
+        strip.insertBefore(item, endButton);
+      } else {
+        strip.append(item);
+      }
+    }
+  }
+}
+
+function renderBonusStrips() {
+  const own = playerTeam();
+  for (const [index, team] of [other(own), own].entries()) {
+    const strip = bonusStrips[index];
+    strip.dataset.owner = team;
+    strip.querySelector('.bonus-team').textContent = TEAMS[team].name;
+    for (const item of strip.querySelectorAll('.bonus-item')) {
+      const kind = item.dataset.bonus;
+      const count = state.stock[team][kind];
+      item.querySelector('b').textContent = count;
+      if (index) {
+        item.disabled = !mode || locked || botTurn() || !canUseBonus(state, kind);
+        item.setAttribute('aria-pressed', activeBonus === kind);
+      }
+    }
+  }
+  endButton.hidden = !mode || !state.played || botTurn() || Boolean(state.result);
+  endButton.disabled = locked;
 }
 
 function renderBoard() {
-  const inputAllowed = !locked && !botTurn() && !state.result;
-  const options = new Map(inputAllowed ? actionsFor(state, selected).map(action => [action.to, action.kind]) : []);
-  const available = new Set(inputAllowed ? allActions(state).map(action => action.id) : []);
+  const inputAllowed = mode && !locked && !botTurn() && !state.result;
+  const options = new Map(inputAllowed ? actionsFor(state, selected, activeBonus).map(action => [action.to, action.kind]) : []);
+  const available = new Set(inputAllowed ? state.robots.filter(robot => actionsFor(state, robot.id, activeBonus).length).map(robot => robot.id) : []);
   for (const [index, cell] of cells.entries()) {
     const robot = robotAt(state, index);
     const artifact = Object.hasOwn(state.artifacts, index);
@@ -227,7 +287,7 @@ function renderBoard() {
 }
 
 function renderTurn() {
-  const { turn, result, bonus } = state;
+  const { turn, result } = state;
   boardPanel.dataset.team = result ? result.winner ?? 'neutral' : turn;
   const name = TEAMS[turn].name;
   let status = `Ход · ${name}`;
@@ -236,32 +296,35 @@ function renderTurn() {
     status = `Победа «${TEAMS[result.winner].name}» · ${reason}`;
   } else if (result) {
     status = 'Ничья';
-  } else if (bonus && !botTurn()) {
-    status = `${name} · ${bonus.kind === 'move' ? 'бонусный шаг' : 'бонусный выстрел'}`;
+  } else if (activeBonus) {
+    status = `${name} · ${BONUSES[activeBonus]}`;
+  } else if (lastAction?.kind === 'attack') {
+    status += lastAction.missed ? ' · Промах' : ' · Попадание';
   }
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
-  skipButton.hidden = !bonus || botTurn() || Boolean(result);
-  skipButton.disabled = locked;
+  renderBonusStrips();
 }
 
 function animate(event) {
-  const { id, kind, from, to, target, artifact, raided, team } = event;
+  const { id, kind, from, to, target, artifact, raided, team, missed } = event;
   const token = tokens.get(id);
   const isAttack = kind === 'attack';
   token.classList.add(isAttack ? 'charging' : 'moving');
-  place(token, to);
+  if (!missed) place(token, to);
   setTimeout(() => {
     token.classList.remove('moving', 'charging');
   }, reducedMotion.matches ? 0 : isAttack ? 270 : 230);
   const nodes = [];
   if (isAttack) {
-    const defeated = tokens.get(target.id);
-    defeated.classList.add('captured');
-    nodes.push(defeated);
-    tokens.delete(target.id);
+    if (!missed) {
+      const defeated = tokens.get(target.id);
+      defeated.classList.add('captured');
+      nodes.push(defeated);
+      tokens.delete(target.id);
+    }
 
     const beam = document.createElement('div');
-    beam.className = `beam ${team}`;
+    beam.className = `beam ${team}${missed ? ' miss' : ''}`;
     const angle = to === from + 1 ? 0 : to === from - 1 ? 180 : to > from ? 90 : -90;
     beam.style.setProperty('--angle', `${angle}deg`);
     place(beam, from);
@@ -274,7 +337,7 @@ function animate(event) {
     relics.delete(to);
     nodes.push(relic);
   }
-  if (isAttack || artifact || raided) {
+  if ((isAttack && !missed) || artifact || raided) {
     const burst = document.createElement('div');
     burst.className = `burst${isAttack && !raided ? ' hit' : ''}`;
     burst.innerHTML = '<i></i>';
@@ -285,7 +348,7 @@ function animate(event) {
     }
     if (artifact || raided) {
       const points = document.createElement('b');
-      points.textContent = `+${raided || trophyValue(artifact)}`;
+      points.textContent = `+${raided || 1}`;
       burst.append(points);
     }
     place(burst, to);
@@ -310,8 +373,8 @@ function receiveBotMove(id, action) {
   const samePosition = pendingBot.position === state;
   pendingBot = null;
   if (!samePosition || !action || !botCanAct()) return;
-  if (action.kind === 'skip') passBonus();
-  else perform(action.id, action.to);
+  if (action.kind === 'pass') finishTurn();
+  else perform(action.id, action.to, action.bonus);
 }
 
 function useBotFallback() {
@@ -351,23 +414,24 @@ function scheduleBot() {
   if (botCanAct()) botTimer = setTimeout(requestBotMove, reducedMotion.matches ? 100 : 300);
 }
 
-function perform(id, to) {
+function perform(id, to, bonus = null) {
   if (locked) return;
-  const update = act(state, id, to);
+  const update = act(state, id, to, bonus);
   if (!update) return;
   const currentGame = generation;
   const keyboardOnBoard = board.contains(document.activeElement);
+  const { event } = update;
+  selected = null;
+  activeBonus = null;
+  focusedIndex = event.missed ? event.from : to;
+  locked = true;
+  renderBonusStrips();
   state = update.state;
   rememberPosition();
-  const { event } = update;
-  selected = state.bonus?.id ?? null;
-  focusedIndex = to;
-  locked = true;
   renderBoard();
   animate(event);
-  skipButton.disabled = true;
   playSound(settings, event, state.result);
-  if (keyboardOnBoard && !state.result) cells[to].focus({ preventScroll: true });
+  if (keyboardOnBoard && !state.result) cells[focusedIndex].focus({ preventScroll: true });
   setTimeout(() => {
     if (currentGame !== generation) return;
     locked = false;
@@ -381,17 +445,16 @@ function perform(id, to) {
 }
 
 function clickCell(index) {
-  if (locked || botTurn() || state.result) return;
-  const action = actionsFor(state, selected).find(option => option.to === index);
+  if (!mode || locked || botTurn() || state.result) return;
+  const action = actionsFor(state, selected, activeBonus).find(option => option.to === index);
   if (action) {
-    perform(selected, index);
+    perform(selected, index, activeBonus);
     return;
   }
-  if (state.bonus) return;
   const robot = robotAt(state, index);
   if (robot?.id === selected || !robot) selected = null;
   else if (robot.team === state.turn) {
-    const canMove = actionsFor(state, robot.id).length > 0;
+    const canMove = actionsFor(state, robot.id, activeBonus).length > 0;
     selected = canMove ? robot.id : null;
     renderBoard();
     renderTurn();
@@ -416,8 +479,9 @@ board.addEventListener('focusin', event => {
 });
 board.addEventListener('keydown', event => {
   const index = Number(event.target.dataset.index);
-  if (event.key === 'Escape' && selected && !state.bonus && !locked) {
+  if (event.key === 'Escape' && (selected || activeBonus) && !locked) {
     selected = null;
+    activeBonus = null;
     renderBoard();
     renderTurn();
     return;
@@ -430,29 +494,28 @@ board.addEventListener('keydown', event => {
   cells[index + offset]?.focus();
 });
 
-function passBonus() {
-  if (locked || !state.bonus || state.result) return;
-  const human = !botTurn();
-  state = skipBonus(state);
+function finishTurn() {
+  if (locked || !state.played || state.result) return;
+  state = endTurn(state);
   rememberPosition();
+  activeBonus = null;
   selected = null;
   renderBoard();
   renderTurn();
-  renderBases();
-  if (human && !state.result) cells[focusedIndex].focus({ preventScroll: true });
   scheduleBot();
 }
 
-skipButton.addEventListener('click', () => {
+endButton.addEventListener('click', () => {
   if (botTurn()) return;
-  menuDialog.close();
-  passBonus();
+  finishTurn();
+  if (!state.result) cells[focusedIndex].focus({ preventScroll: true });
 });
 
 function openNew() {
-  newForm.elements.mode.value = mode;
+  newForm.elements.mode.value = mode ?? 'local';
   newDialog.showModal();
 }
+newDialog.addEventListener('cancel', event => { if (!mode) event.preventDefault(); });
 byId('menu-button').addEventListener('click', () => menuDialog.showModal());
 for (const opener of document.querySelectorAll('[data-open-rules]')) {
   opener.addEventListener('click', () => {
@@ -467,14 +530,15 @@ for (const opener of document.querySelectorAll('[data-open-new]')) {
   });
 }
 byId('settings-button').addEventListener('click', () => {
+  settingsTeam = playerTeam();
   renderSettings();
   menuDialog.close();
   settingsDialog.showModal();
 });
 settingsForm.addEventListener('change', event => {
   const { name, value, checked } = event.target;
-  const team = settingsForm.elements.kitTeam.value;
-  if (name === 'kitTeam') { renderSettings(); return; }
+  const team = settingsTeam;
+  if (event.target.disabled) return;
   if (name === 'field') {
     settings.field = value;
     if (value !== 'random') document.documentElement.dataset.field = value;
@@ -500,24 +564,27 @@ for (const dialog of [rulesDialog, newDialog, menuDialog, settingsDialog]) {
 newForm.addEventListener('submit', event => {
   event.preventDefault();
   mode = newForm.elements.mode.value;
-  const first = mode === 'bot' ? 'blue' : nextLocalFirst;
-  if (mode === 'local') nextLocalFirst = first === 'blue' ? 'red' : 'blue';
+  byId('close-new').hidden = false;
+  byId('cancel-new').hidden = false;
   newDialog.close();
-  start(first);
+  updateSound(settings);
+  start();
 });
 
-function start(first) {
+function start() {
   generation++;
   clearTimeout(botTimer);
   pendingBot = null;
   botWorker?.terminate();
   botWorker = null;
-  state = newGame(first);
+  state = newGame();
   document.documentElement.dataset.field = fieldForMatch(settings.field);
   recentPositions.length = 0;
   rememberPosition();
-  focusedIndex = first === 'blue' ? 5 : 40;
+  renderAppearance(false);
+  focusedIndex = 40;
   locked = false;
+  activeBonus = null;
   selected = null;
   lastAction = null;
   effects.replaceChildren();
@@ -527,6 +594,9 @@ function start(first) {
   renderBases();
 }
 populateConstructor();
-renderSettings();
+populateBonusStrips();
 renderAppearance();
-start('blue');
+populateObjects();
+renderBoard();
+renderTurn();
+openNew();

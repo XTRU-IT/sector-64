@@ -10,14 +10,15 @@ const fields = ['blue-desert', 'red-sand', 'yellow-desert', 'concrete'];
 const previousFields = { sector: 'concrete', slate: 'concrete', sand: 'yellow-desert' };
 const parts = ['head', 'body', 'legs'];
 const standardParts = () => ({ head: 0, body: 0, legs: 0 });
+export const defaultBotAppearance = { colors: standardColors, parts: { blue: standardParts() } };
 
 export function loadPreferences() {
   let stored;
   try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
   const field = stored?.field;
   const settings = {
-    music: stored?.music === true,
-    sounds: stored?.sounds === true,
+    music: stored?.music !== false,
+    sounds: stored?.sounds !== false,
     field: 'concrete',
     colors: {},
     parts: {},
@@ -57,13 +58,15 @@ let audioContext;
 let musicBus;
 let musicTimer;
 let musicStep = 0;
-const melody = [55, null, 62, 67, 55, null, 65, 62, 53, null, 60, 65, 58, null, 62, 65];
+const progression = [[43, 58, 62], [39, 55, 62], [46, 60, 65], [41, 58, 63]];
+const pulse = [1, null, 2, null, 1, 2, null, 2];
 
-function note(output, pitch, length, volume, type = 'sine', delay = 0) {
+function note(output, pitch, length, volume, type = 'sine', delay = 0, endPitch = pitch) {
   const start = audioContext.currentTime + delay;
   const oscillator = audioContext.createOscillator();
   oscillator.type = type;
-  oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+  oscillator.frequency.setValueAtTime(440 * 2 ** ((pitch - 69) / 12), start);
+  oscillator.frequency.exponentialRampToValueAtTime(440 * 2 ** ((endPitch - 69) / 12), start + length);
   const envelope = audioContext.createGain();
   envelope.gain.setValueAtTime(.0001, start);
   envelope.gain.exponentialRampToValueAtTime(volume, start + .025);
@@ -91,11 +94,16 @@ export function updateSound(settings) {
     if (musicTimer === undefined) {
       musicTimer = setInterval(() => {
         if (audioContext.state !== 'running') return;
-        const pitch = melody[musicStep % melody.length];
-        if (musicStep % 4 === 0) note(musicBus, melody[musicStep % melody.length] - 12, 1.65, .042);
-        if (pitch !== null) note(musicBus, pitch, .72, .052, 'triangle');
+        const beat = musicStep % pulse.length;
+        const chord = progression[Math.floor(musicStep / pulse.length) % progression.length];
+        if (beat === 0 || beat === 4) note(musicBus, chord[0], 1.35, .038);
+        if (beat === 0) {
+          note(musicBus, chord[1], 2.5, .017, 'sine', .02);
+          note(musicBus, chord[2], 2.9, .014, 'sine', .07);
+        }
+        if (pulse[beat] !== null) note(musicBus, chord[pulse[beat]] + 12, .43, .021, 'triangle');
         musicStep++;
-      }, 470);
+      }, 355);
     }
   } else {
     clearInterval(musicTimer);
@@ -107,14 +115,17 @@ export function updateSound(settings) {
 export function playSound(settings, event, result) {
   if (!settings.sounds || audioContext?.state !== 'running' || document.hidden) return;
   const output = audioContext.destination;
-  if (result?.winner) {
-    [60, 64, 67, 72].forEach((pitch, i) => note(output, pitch, .26, .07, 'triangle', i * .105));
-  } else if (event.artifact) {
-    [69, 76].forEach((pitch, i) => note(output, pitch, .2, .08, 'sine', i * .07));
-  } else if (event.kind === 'attack') {
-    note(output, 41, .18, .09, 'sawtooth');
-    note(output, 35, .15, .055, 'triangle', .025);
+  if (event.kind === 'attack') {
+    note(output, 88, .18, .048, 'sawtooth', 0, 40);
+    note(output, 76, .27, .034, 'triangle', .02, 46);
+    if (!event.missed) note(output, 40, .15, .08, 'sine', .11, 27);
   } else {
-    note(output, 48, .09, .055, 'triangle');
+    note(output, 49, .095, .052, 'triangle', 0, 36);
+    note(output, 78, .055, .029, 'sine', .035, 61);
+  }
+  if (result?.winner) {
+    [60, 64, 67, 72].forEach((pitch, i) => note(output, pitch, .26, .055, 'triangle', .3 + i * .105));
+  } else if (event.artifact) {
+    [69, 76].forEach((pitch, i) => note(output, pitch, .2, .055, 'sine', .17 + i * .07));
   }
 }

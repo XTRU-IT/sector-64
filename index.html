@@ -21,8 +21,11 @@
   </header>
 
   <main class="shell game-layout" aria-label="Поле боя">
-    <section class="board-panel" aria-label="Игровое поле" data-team="blue">
-      <div id="board-status" class="board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Кобальт</div>
+    <section class="board-panel" aria-label="Игровое поле" data-team="red">
+      <div id="board-status" class="board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Магма</div>
+      <div id="rival-bonuses" class="bonus-strip" role="group" aria-label="Бонусы соперника">
+        <span class="bonus-team"></span>
+      </div>
       <div class="board-frame">
         <div class="col-labels" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
         <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
@@ -34,13 +37,16 @@
 
         </div>
       </div>
+      <div id="own-bonuses" class="bonus-strip" role="group" aria-label="Свои бонусы">
+        <span class="bonus-team"></span>
+        <button id="end-turn" class="button button-ghost" type="button" hidden>Завершить ход</button>
+      </div>
     </section>
   </main>
 
   <dialog id="menu-dialog" aria-labelledby="menu-title">
     <div class="dialog-heading"><h2 id="menu-title">Меню игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <div class="menu-actions">
-      <button class="button button-ghost" type="button" data-skip-bonus hidden>Пропустить бонус</button>
       <button id="settings-button" class="button button-ghost" type="button"><span data-icon="settings"></span> Настройки</button>
       <button id="rules-button" class="button button-ghost" type="button" data-open-rules><span data-icon="book"></span> Правила</button>
       <button id="new-button" class="button button-primary" type="button" data-open-new><span data-icon="reset"></span> Новая игра</button>
@@ -92,19 +98,15 @@
           </div>
         </fieldset>
         <fieldset class="settings-group">
-          <legend>Цвета отрядов</legend>
+          <legend id="builder-title">Конструктор роботов</legend>
           <div class="settings-grid">
-            <label>Кобальт <select name="blueColor">
+            <label id="blue-color">Цвет роботов <select name="blueColor">
               <option value="cobalt">Голубой</option><option value="jade">Мятный</option><option value="violet">Фиолетовый</option>
             </select></label>
-            <label>Магма <select name="redColor">
+            <label id="red-color">Цвет роботов <select name="redColor">
               <option value="magma">Коралловый</option><option value="amber">Янтарный</option><option value="rose">Розовый</option>
             </select></label>
           </div>
-        </fieldset>
-        <fieldset class="settings-group">
-          <legend>Конструктор роботов</legend>
-          <label>Отряд <select name="kitTeam"><option value="blue">Кобальт</option><option value="red">Магма</option></select></label>
           <div class="builder-layout">
             <div class="robot-preview" id="robot-preview" role="img"></div>
             <div class="builder-parts" id="builder-parts"></div>
@@ -121,7 +123,7 @@
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading"><h2 id="rules-title">Правила игры</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <div class="rules-body" role="region" aria-label="Правила и схемы" tabindex="0">
-      <p>Два отряда по восемь роботов сражаются на поле 8 × 8. База «Кобальта» находится на H1, база «Магмы» — на A8.</p>
+      <p>Два отряда по восемь роботов сражаются на поле 8 × 8. База «Кобальта» находится на H1, база «Магмы» — на A8. Первый ход у нижнего отряда «Магма».</p>
       <dl class="rules-list">
         <div>
           <dt>Шаг</dt>
@@ -133,16 +135,16 @@
         <div>
           <dt>Атака</dt>
           <dd>
-            <img src="./assets/rules/attack.webp" width="624" height="256" alt="До атаки роботы стоят рядом. После атаки синий робот занимает клетку красного.">
-            Выберите соседнюю клетку с противником. Ваш робот займёт её, а противник покинет поле.
+            <img src="./assets/rules/attack.webp" width="624" height="256" alt="При попадании атакующий робот занимает клетку цели.">
+            Выберите соседнюю клетку с противником. Шанс попадания — 50%. При попадании ваш робот занимает клетку цели, а противник покидает поле. При промахе оба остаются на месте, действие расходуется.
           </dd>
         </div>
         <div>
           <dt>Артефакт</dt>
           <dd>
             <img src="./assets/rules/artifact.webp" width="624" height="256" alt="Робот входит на клетку с пирамидкой. Трофей отправляется на базу.">
-            При сборе артефакта трофей сразу отправляется на базу. Артефакт даёт дополнительный шаг, выстрел или второй трофей.
-            <p class="rules-note">Доступное бонусное действие можно пропустить через меню.</p>
+            На поле восемь пирамидок. Каждая даёт один трофей, который сразу отправляется на базу. В трёх скрыт дополнительный ход, в трёх — выстрел.
+            <p class="rules-note">Бонусы хранятся на кнопках под полем. Нажмите кнопку и примените бонус к любому своему роботу в свой ход, до или после обычного действия. Неиспользованные бонусы остаются на следующие ходы. Запас соперника показан над полем.</p>
           </dd>
         </div>
         <div>
@@ -158,14 +160,14 @@
   </dialog>
 
   <dialog id="new-dialog" aria-labelledby="new-title">
-    <div class="dialog-heading"><h2 id="new-title">Новая игра</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <div class="dialog-heading"><h2 id="new-title">Новая игра</h2><form id="close-new" method="dialog" hidden><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <form id="new-form">
       <fieldset class="mode-options">
         <legend>Выберите режим</legend>
-        <label><input type="radio" name="mode" value="local" checked><span><strong>Два игрока</strong><small>Ходите по очереди на одном устройстве.</small></span></label>
-        <label><input type="radio" name="mode" value="bot"><span><strong>Против бота</strong><small>Очень высокая сложность. Вы ходите первыми за «Кобальт».</small></span></label>
+        <label><input type="radio" name="mode" value="local" checked><span><strong>Дуэль</strong><small>Ходите по очереди на одном устройстве.</small></span></label>
+        <label><input type="radio" name="mode" value="bot"><span><strong>Против бота</strong><small>Очень высокая сложность. Вы ходите первыми за «Магму».</small></span></label>
       </fieldset>
-      <div class="dialog-actions"><button type="button" class="button button-ghost" id="cancel-new">Отмена</button><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
+      <div class="dialog-actions"><button type="button" class="button button-ghost" id="cancel-new" hidden>Отмена</button><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
     </form>
   </dialog>
 </body>

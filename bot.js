@@ -1,11 +1,11 @@
 import {
-  ADJACENT, BASES, BONUS_COUNTS, SIZE, allActions, applyLegalAction,
-  other, positionKey, publicPosition, raidGoal, skipBonus,
+  ADJACENT, BASES, HIT_CHANCE, SIZE, allActions, applyLegalAction,
+  endTurn, other, positionKey, publicPosition, raidGoal,
 } from './rules.js';
-import { duelDistance, duelStep } from './duel.js';
+import { duelPlan } from './duel.js';
 
 const WIN = 10000;
-const SKIP = { kind: 'skip' };
+const PASS = { kind: 'pass' };
 const DISTANCE = Array.from({ length: SIZE ** 2 }, (_, a) =>
   Array.from({ length: SIZE ** 2 }, (_, b) =>
     Math.abs(a % SIZE - b % SIZE) + Math.abs(Math.floor(a / SIZE) - Math.floor(b / SIZE))));
@@ -26,27 +26,24 @@ function inspect(state) {
   return { board, control, armies, own, enemy, caches };
 }
 
-function isDuel(state, view) {
-  return !state.bonus && view.caches.length === 0 && state.robots.length === 2;
+function duel(state, view) {
+  if (state.played || view.caches.length || state.robots.length !== 2) return;
+  if (Object.values(state.stock).some(stock => stock.move || stock.attack)) return;
+  const piece = view.armies[view.own][0];
+  const rival = view.armies[view.enemy][0];
+  const { score, to } = duelPlan(raidGoal(state, view.own), raidGoal(state, view.enemy), piece.index, rival.index);
+  return { score, move: { id: piece.id, to, kind: to === rival.index ? 'attack' : 'move' } };
 }
 
-function winningAction(state, view) {
-  const { own, enemy, armies, board } = view;
-  function reach(to, kind) {
-    for (const cell of ADJACENT[to]) {
-      const piece = board[cell];
-      if (piece?.team !== own) continue;
-      if (!state.bonus || (state.bonus.id === piece.id && state.bonus.kind === kind)) {
-        return { id: piece.id, to, kind };
-      }
-    }
+function guaranteedWin(state, view) {
+  const goal = raidGoal(state, view.own);
+  if (goal === null || view.board[goal]) return;
+  const bonus = state.played ? 'move' : undefined;
+  if (bonus && !state.stock[view.own].move) return;
+  for (const cell of ADJACENT[goal]) {
+    const piece = view.board[cell];
+    if (piece?.team === view.own) return { id: piece.id, to: goal, kind: 'move', ...(bonus && { bonus }) };
   }
-  if (armies[enemy].length === 1) {
-    const capture = reach(armies[enemy][0].index, 'attack');
-    if (capture) return capture;
-  }
-  const goal = raidGoal(state, own);
-  if (goal !== null && board[goal]?.team !== own) return reach(goal, board[goal] ? 'attack' : 'move');
 }
 
 function nearest(pieces, cell) {
@@ -58,7 +55,6 @@ function nearest(pieces, cell) {
 
 function evaluate(state, view) {
   const { armies, control, caches, own, enemy } = view;
-  const activeCell = state.bonus ? armies[own].find(piece => piece.id === state.bonus.id)?.index : null;
   function armyValue(side, opponent) {
     const pieces = armies[side];
     let score = pieces.length * 110;
@@ -71,8 +67,7 @@ function evaluate(state, view) {
       if (attackers) {
         const danger = defenders ? (attackers > defenders ? 20 : 10) : 40;
         score -= danger;
-        if (opponent === own && (!state.bonus ||
-            (state.bonus.kind === 'attack' && DISTANCE[cell][activeCell] === 1))) {
+        if (opponent === own && (!state.played || state.stock[own].attack)) {
           bestCapture = Math.max(bestCapture, danger);
         }
       }
@@ -102,6 +97,8 @@ function evaluate(state, view) {
     score += (control[own][cache] - control[enemy][cache]) * 3;
   }
   score += (state.trophies[own] - state.trophies[enemy]) * 3;
+  score += 12 * (state.stock[own].move - state.stock[enemy].move);
+  score += 17 * (state.stock[own].attack - state.stock[enemy].attack);
   return score;
 }
 
@@ -109,15 +106,16 @@ function orderedMoves(state, view, preferred, random) {
   const { board, caches, armies, own, enemy, control } = view;
   const locations = new Map(armies[own].map(piece => [piece.id, piece.index]));
   const moves = allActions(state);
-  if (state.bonus) moves.push(SKIP);
+  if (state.played) moves.push(PASS);
   const ranked = moves.map(move => {
     let order = 0;
-    if (move.kind !== 'skip') {
+    if (move.kind !== 'pass') {
       const from = locations.get(move.id);
       const to = move.to;
       const threats = control[enemy][to];
       const support = control[own][to] - 1; // The moving piece no longer defends its destination.
-      if (board[to]) order += 100;
+      if (board[to]) order += armies[enemy].length === 1 ? 180 : 85;
+      if (move.bonus) order -= 25;
       if (state.artifacts[to]) order += 27;
       const goal = BASES[enemy];
       order += (DISTANCE[from][goal] - DISTANCE[to][goal]) * (state.trophies[enemy] ? 12 : 4);
@@ -133,7 +131,7 @@ function orderedMoves(state, view, preferred, random) {
         order += (before - after) * 5;
       }
     }
-    if (preferred && move.id === preferred.id && move.to === preferred.to) order += 1000;
+    if (preferred && move.id === preferred.id && move.to === preferred.to && move.bonus === preferred.bonus) order += 1000;
     return { move, order: order + (random ? random() * 0.01 : 0) };
   });
   return ranked.sort((a, b) => b.order - a.order).map(item => item.move);
@@ -143,14 +141,10 @@ export function botAction(game, random = Math.random, options = {}) {
   if (game.result) return null;
   const root = publicPosition(game);
   const initialView = inspect(root);
-  const win = winningAction(root, initialView);
+  const win = guaranteedWin(root, initialView);
   if (win) return win;
-  if (isDuel(root, initialView)) {
-    const piece = initialView.armies[root.turn][0];
-    const rival = initialView.armies[initialView.enemy][0];
-    const to = duelStep(raidGoal(root, root.turn), raidGoal(root, rival.team), piece.index, rival.index);
-    return { id: piece.id, to, kind: 'move' };
-  }
+  const ending = duel(root, initialView);
+  if (ending) return ending.move;
   let candidates = orderedMoves(root, initialView, null, random);
   if (candidates.length < 2) return candidates[0] || null;
 
@@ -168,24 +162,28 @@ export function botAction(game, random = Math.random, options = {}) {
       if (child.turn === state.turn) return search(child, depth, low + cost, high + cost, ply) - cost;
       return -search(child, depth, -high - cost, -low - cost, ply) - cost;
     }
-    if (move.kind === 'skip') return reply(skipBonus(state), alpha, beta);
-    if (!state.artifacts[move.to]) {
+    if (move.kind === 'pass') return reply(endTurn(state), alpha, beta);
+    const attack = move.kind === 'attack';
+    if (!attack && !state.artifacts[move.to]) {
       return reply(applyLegalAction(state, move).state, alpha, beta);
     }
-    const bag = state.remainingBonuses || BONUS_COUNTS;
-    const kinds = Object.keys(bag).filter(kind => bag[kind] > 0);
-    if (kinds.length === 1) {
-      return reply(applyLegalAction(state, move, kinds[0]).state, alpha, beta);
+
+    function hit(low, high) {
+      if (!state.artifacts[move.to]) return reply(applyLegalAction(state, move).state, low, high);
+      // Pickup outcomes depend only on the remaining public supply.
+      const bag = state.remainingBonuses;
+      const kinds = Object.keys(bag).filter(kind => bag[kind] > 0);
+      if (kinds.length === 1) return reply(applyLegalAction(state, move, kinds[0]).state, low, high);
+      let sum = 0, count = 0;
+      for (const kind of kinds) {
+        sum += bag[kind] * reply(applyLegalAction(state, move, kind).state, -Infinity, Infinity);
+        count += bag[kind];
+      }
+      return sum / count;
     }
-    // A pickup is a chance node. Each legal continuation gets its own best reply
-    // after the reveal, weighted by the number of copies still in the public bag.
-    let sum = 0, count = 0;
-    for (const kind of kinds) {
-      const child = applyLegalAction(state, move, kind).state;
-      sum += bag[kind] * reply(child, -Infinity, Infinity);
-      count += bag[kind];
-    }
-    return sum / count;
+    if (!attack) return hit(alpha, beta);
+    const miss = applyLegalAction(state, move, undefined, true).state;
+    return HIT_CHANCE * hit(-Infinity, Infinity) + (1 - HIT_CHANCE) * reply(miss, -Infinity, Infinity);
   }
 
   function search(state, depth, alpha, beta, ply) {
@@ -203,12 +201,9 @@ export function botAction(game, random = Math.random, options = {}) {
           (cached.bound === 'upper' && cached.score <= alpha)) return cached.score;
     }
     const view = inspect(state);
-    if (winningAction(state, view)) return WIN - ply - 1;
-    if (isDuel(state, view)) {
-      const distance = duelDistance(raidGoal(state, view.own), raidGoal(state, view.enemy),
-        view.armies[view.own][0].index, view.armies[view.enemy][0].index);
-      return Math.sign(distance) * (WIN - ply - Math.abs(distance));
-    }
+    if (guaranteedWin(state, view)) return WIN - ply - 1;
+    const ending = duel(state, view);
+    if (ending) return ending.score * (WIN - ply - 1);
     if (depth === 0) {
       const score = evaluate(state, view);
       table.set(key, { depth, ply, score, bound: 'exact' });
