@@ -212,11 +212,11 @@ function botTurn() {
 
 function populateBonusStrips() {
   for (const [index, strip] of bonusStrips.entries()) {
-    for (const [kind, name] of Object.entries(BONUSES)) {
+    for (const kind of Object.keys(BONUSES)) {
       const item = document.createElement(index ? 'button' : 'span');
       item.className = 'bonus-item';
       item.dataset.bonus = kind;
-      item.innerHTML = `${icon(kind)}<span>${name}</span><b>0</b>`;
+      item.innerHTML = `${icon(kind)}<b aria-hidden="true">0</b>`;
       if (index) {
         item.type = 'button';
         item.addEventListener('click', () => {
@@ -227,6 +227,7 @@ function populateBonusStrips() {
         });
         strip.insertBefore(item, endButton);
       } else {
+        item.setAttribute('role', 'img');
         strip.append(item);
       }
     }
@@ -243,6 +244,8 @@ function renderBonusStrips() {
       const kind = item.dataset.bonus;
       const count = state.stock[team][kind];
       item.querySelector('b').textContent = count;
+      item.setAttribute('aria-label', `${BONUSES[kind]}: ${count}`);
+      item.toggleAttribute('data-empty', !count);
       if (index) {
         item.disabled = !mode || locked || botTurn() || !canUseBonus(state, kind);
         item.setAttribute('aria-pressed', activeBonus === kind);
@@ -295,8 +298,6 @@ function renderTurn() {
     status = `Победа «${TEAMS[result.winner].name}» · ${reason}`;
   } else if (result) {
     status = 'Ничья';
-  } else if (activeBonus) {
-    status = `${name} · ${BONUSES[activeBonus]}`;
   }
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
   const shot = !result && lastAction?.kind === 'attack' ? lastAction : null;

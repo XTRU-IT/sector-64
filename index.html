@@ -154,8 +154,16 @@
     <div class="dialog-heading"><h2 id="new-title">Новая игра</h2><form id="close-new" method="dialog" hidden><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
     <form id="new-form">
       <fieldset class="mode-options" aria-label="Режим игры">
-        <label><input type="radio" name="mode" value="local" checked><strong>Дуэль</strong></label>
-        <label><input type="radio" name="mode" value="bot"><strong>Против бота</strong></label>
+        <label class="mode-card">
+          <input type="radio" name="mode" value="local" checked>
+          <img src="./assets/modes/duel.webp" width="720" height="360" alt="">
+          <strong>Дуэль</strong>
+        </label>
+        <label class="mode-card">
+          <input type="radio" name="mode" value="bot">
+          <img src="./assets/modes/bot.webp" width="720" height="360" alt="">
+          <strong>Против бота</strong>
+        </label>
       </fieldset>
       <div class="dialog-actions"><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
     </form>
