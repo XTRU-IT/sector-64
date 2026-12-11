@@ -1,0 +1,12 @@
+server {
+    listen 80;
+    server_name wp-games.com 135.106.241.48;
+    root /srv/sector64/current;
+    index index.html;
+    charset utf-8;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options nosniff always;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/sector64-acme; }
+    location ~ /\. { return 404; }
+    location / { try_files $uri $uri/ =404; }
+}

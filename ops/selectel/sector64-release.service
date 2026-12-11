@@ -1,0 +1,18 @@
+[Unit]
+Description=Deploy a tagged Sector 64 static release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=sector64-deploy
+Group=sector64-deploy
+StateDirectory=sector64-deploy
+StateDirectoryMode=0700
+ExecStart=/usr/local/lib/sector64/pull-release
+TimeoutStartSec=3min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/sector64
+ProtectHome=yes
+PrivateTmp=yes

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for an explicit Sector 64 release
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
