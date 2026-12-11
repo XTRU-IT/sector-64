@@ -17,7 +17,7 @@ try {
     if ($LASTEXITCODE) { throw 'Cannot unpack release' }
     Push-Location $stage.FullName
     try {
-        node --test tests/bot.test.mjs
+        node --test
         if ($LASTEXITCODE) { throw 'Release tests failed' }
     } finally { Pop-Location }
     $stamp = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'")

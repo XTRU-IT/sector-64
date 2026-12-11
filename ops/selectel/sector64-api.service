@@ -1,0 +1,26 @@
+[Unit]
+Description=Sector 64 game server
+After=network.target
+ConditionPathExists=/srv/sector64/current/server/index.js
+
+[Service]
+User=sector64-api
+Group=sector64-api
+StateDirectory=sector64
+StateDirectoryMode=0700
+WorkingDirectory=/srv/sector64/current
+Environment=SECTOR64_ORIGIN=https://wp-games.com
+Environment=SECTOR64_DATABASE=/var/lib/sector64/sector64.sqlite
+Environment=SECTOR64_STATIC=0
+EnvironmentFile=-/etc/sector64/yandex.env
+ExecStart=/opt/sector64-node/bin/node /srv/sector64/current/server/index.js
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

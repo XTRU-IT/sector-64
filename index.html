@@ -13,6 +13,8 @@
     <div class="topbar-inner">
       <div class="identity"><span class="brand-mark" data-icon="brand"></span> СЕКТОР<span class="brand-number">64</span></div>
       <div class="top-actions">
+        <button id="open-account" class="button button-ghost icon-button" type="button" aria-label="Профиль" hidden><span data-icon="user"></span></button>
+        <button id="open-leaders" class="button button-ghost icon-button" type="button" aria-label="Топ игроков" hidden><span data-icon="trophy"></span></button>
         <button class="button button-ghost icon-button" type="button" aria-label="Новая игра" aria-haspopup="dialog" data-open-new><span data-icon="reset"></span></button>
         <button class="button button-ghost icon-button" type="button" aria-label="Обучение" aria-haspopup="dialog" data-open-rules><span data-icon="book"></span></button>
         <button id="menu-button" class="button button-ghost icon-button" type="button" aria-label="Настройки" aria-haspopup="dialog"><span data-icon="menu"></span></button>
@@ -25,6 +27,7 @@
       <div class="turn-summary">
         <div id="board-status" class="board-status" role="status" aria-atomic="true" tabindex="-1">Ход · Магма</div>
         <div id="shot-result" class="shot-result" role="status" aria-atomic="true"></div>
+        <button id="match-clock" class="match-clock" type="button" aria-label="Меню онлайн-дуэли" aria-haspopup="dialog" hidden></button>
       </div>
       <div id="rival-bonuses" class="bonus-strip" role="group" aria-label="Бонусы соперника">
         <span class="bonus-team"></span>
@@ -165,8 +168,62 @@
           <strong>Против бота</strong>
         </label>
       </fieldset>
-      <div class="dialog-actions"><button class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button></div>
+      <p id="new-message" role="status" hidden></p>
+      <div class="dialog-actions game-actions">
+        <button id="new-online" class="button button-ghost" type="button" hidden>Онлайн-дуэль</button>
+        <button id="new-account" class="button button-ghost" type="button" hidden>Профиль</button>
+        <button id="new-leaders" class="button button-ghost" type="button" hidden>Топ игроков</button>
+        <button id="continue-bot" class="button button-ghost" type="submit" value="resume" hidden>Продолжить</button>
+        <button id="start-game" class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button>
+      </div>
     </form>
+  </dialog>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <div class="dialog-heading"><h2 id="account-title">Профиль</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <p id="account-message" role="status" hidden></p>
+    <a id="yandex-login" class="button button-primary" href="/api/auth/start" hidden>Войти через Яндекс</a>
+    <form id="nick-form" hidden>
+      <label for="nick">Игровой ник</label>
+      <input id="nick" name="nick" minlength="3" maxlength="24" required autocomplete="nickname">
+      <p>От 3 до 24 символов. Ник видят соперники и посетители топа.</p>
+      <button class="button button-primary" type="submit">Сохранить</button>
+    </form>
+    <div id="account-stats" class="account-stats" hidden></div>
+    <button id="account-logout" class="button button-ghost" type="button" hidden>Выйти</button>
+  </dialog>
+
+  <dialog id="online-dialog" aria-labelledby="online-title">
+    <div class="dialog-heading"><h2 id="online-title">Онлайн-дуэль</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <p id="online-message" role="status"></p>
+    <div id="online-options" class="game-actions">
+      <button id="invite-friend" class="button button-ghost" type="button">Пригласить друга</button>
+      <button id="search-rival" class="button button-primary" type="button">Найти соперника</button>
+    </div>
+    <div id="invite-link-box" hidden>
+      <label for="invite-link">Ссылка для друга</label>
+      <input id="invite-link" readonly>
+      <button id="copy-invite" class="button button-ghost" type="button">Скопировать</button>
+    </div>
+    <button id="cancel-wait" class="button button-ghost" type="button" hidden>Отменить</button>
+    <button id="surrender" class="button button-ghost" type="button" hidden>Сдаться</button>
+  </dialog>
+
+  <dialog id="leaders-dialog" aria-labelledby="leaders-title">
+    <div class="dialog-heading"><h2 id="leaders-title">Топ игроков</h2><form method="dialog"><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <form id="leader-filters" class="game-actions">
+      <label>Режим <select name="mode"><option value="bot">С ботом</option><option value="pvp">С игроками</option></select></label>
+      <label>Сортировка <select name="sort"><option value="games">По числу игр</option><option value="percent">По проценту побед</option></select></label>
+    </form>
+    <p id="leaders-message" role="status"></p>
+    <table id="leader-table" hidden>
+      <thead><tr><th scope="col">Место</th><th scope="col">Игрок</th><th scope="col">Игры</th><th scope="col">Победы</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="game-actions">
+      <button class="button button-ghost" id="leaders-prev" type="button" hidden>Назад</button>
+      <button class="button button-ghost" id="leaders-next" type="button" hidden>Далее</button>
+    </div>
   </dialog>
 </body>
 </html>

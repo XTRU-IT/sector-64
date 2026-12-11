@@ -25,7 +25,11 @@ if [[ ! -d "$site/releases/$revision" ]]; then
     [[ $(git --git-dir=repository.git rev-parse 'FETCH_HEAD^{commit}') == "$revision" ]]
     stage=$(mktemp -d "$site/releases/.stage.XXXXXXXX")
     trap 'rm -rf -- "$stage"' EXIT
-    git --git-dir=repository.git archive "$revision" -- index.html style.css ':(top,glob)*.js' assets |
+    files=(index.html style.css ':(top,glob)*.js' assets)
+    if git --git-dir=repository.git cat-file -e "$revision:server/index.js" 2>/dev/null; then
+        files+=(server package.json)
+    fi
+    git --git-dir=repository.git archive "$revision" -- "${files[@]}" |
         tar -x --no-same-owner -C "$stage"
     [[ -z $(find "$stage" -type l -print -quit) ]]
     for required in index.html style.css app.js bot-worker.js assets/audio/music.mp3; do
@@ -39,4 +43,5 @@ fi
 
 ln -sfn "releases/$revision" "$site/.next"
 mv -Tf "$site/.next" "$site/current"
+touch "$site/release.changed"
 echo "Deployed $revision from $tag"

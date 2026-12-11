@@ -1,0 +1,6 @@
+[Unit]
+Description=Activate the latest Sector 64 API release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart sector64-api.service

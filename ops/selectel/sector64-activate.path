@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for Sector 64 releases
+
+[Path]
+PathChanged=/srv/sector64/release.changed
+
+[Install]
+WantedBy=multi-user.target

@@ -20,5 +20,12 @@ server {
     add_header X-Content-Type-Options nosniff always;
     location ^~ /.well-known/acme-challenge/ { root /var/www/sector64-acme; }
     location ~ /\. { return 404; }
+    location ^~ /server/ { return 404; }
+    location = /package.json { return 404; }
+    location = /api/auth/callback {
+        access_log off;
+        proxy_pass http://127.0.0.1:8787;
+    }
+    location ^~ /api/ { proxy_pass http://127.0.0.1:8787; }
     location / { try_files $uri $uri/ =404; }
 }

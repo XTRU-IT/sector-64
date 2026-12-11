@@ -1,0 +1,7 @@
+{
+  "name": "sector64",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test", "start": "node server/index.js" }
+}

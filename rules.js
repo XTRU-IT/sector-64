@@ -102,7 +102,11 @@ function canPlay(state) {
 }
 
 export function endTurn(state) {
-  if (!state.played || state.result) return state;
+  return state.played ? skipTurn(state) : state;
+}
+
+export function skipTurn(state) {
+  if (state.result) return state;
   const next = { ...state, turn: other(state.turn), turnNumber: state.turnNumber + 1, played: false };
   if (canPlay(next)) return next;
   const afterPass = { ...next, turn: state.turn, turnNumber: next.turnNumber + 1 };

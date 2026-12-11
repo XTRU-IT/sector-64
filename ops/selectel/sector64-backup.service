@@ -1,0 +1,15 @@
+[Unit]
+Description=Back up the Sector 64 SQLite database
+ConditionPathExists=/var/lib/sector64/sector64.sqlite
+
+[Service]
+Type=oneshot
+User=sector64-api
+Group=sector64-api
+UMask=0077
+StateDirectory=sector64 sector64-backup
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+ExecStart=/opt/sector64-node/bin/node --input-type=module -e 'import { DatabaseSync, backup } from "node:sqlite"; import { renameSync } from "node:fs"; const db = new DatabaseSync("/var/lib/sector64/sector64.sqlite"); const path = "/var/lib/sector64-backup/sector64-" + new Date().getUTCDay() + ".sqlite"; await backup(db, path + ".tmp"); db.close(); renameSync(path + ".tmp", path);'

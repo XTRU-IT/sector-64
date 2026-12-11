@@ -5,6 +5,7 @@ import {
 import { botAction } from './bot.js';
 import { defaultBotAppearance, fieldForMatch, loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
 import { MODULES, moduleGraphic } from './robot-art.js';
+import { api, createPortal, messageFor } from './online.js';
 
 const ICONS = {
   brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
@@ -15,6 +16,8 @@ const ICONS = {
   move: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>',
   attack: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+  trophy: '<path d="M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 3v5m-4 0h8"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
@@ -54,6 +57,13 @@ let botRequest = 0;
 const recentPositions = [];
 let lastAction = null;
 let focusedIndex = 40;
+let networkMatch;
+let pollTimer;
+let networkError = '';
+let clockOffset = 0;
+const guestSaveKey = 'sector64-bot-save-v1';
+let availableSave = false;
+let menuRequest = 0;
 
 const tokens = new Map();
 const relics = new Map();
@@ -85,7 +95,7 @@ function place(node, index) {
 }
 
 function playerTeam() {
-  return mode === 'bot' ? 'red' : state.turn;
+  return networkMatch?.team ?? (mode === 'bot' ? 'red' : state.turn);
 }
 
 function appearance(team) {
@@ -210,6 +220,12 @@ function botTurn() {
   return mode === 'bot' && state.turn === 'blue' && !state.result;
 }
 
+function playerCanAct() {
+  return mode && !locked && !state.result && !botTurn() && (!networkMatch ||
+    (networkMatch.status === 'active' && state.turn === networkMatch.team &&
+      (!networkMatch.deadline || networkMatch.deadline > Date.now() + clockOffset)));
+}
+
 function populateBonusStrips() {
   for (const [index, strip] of bonusStrips.entries()) {
     for (const kind of Object.keys(BONUSES)) {
@@ -247,17 +263,17 @@ function renderBonusStrips() {
       item.setAttribute('aria-label', `${BONUSES[kind]}: ${count}`);
       item.toggleAttribute('data-empty', !count);
       if (index) {
-        item.disabled = !mode || locked || botTurn() || !canUseBonus(state, kind);
+        item.disabled = !playerCanAct() || !canUseBonus(state, kind);
         item.setAttribute('aria-pressed', activeBonus === kind);
       }
     }
   }
-  endButton.hidden = !mode || !state.played || botTurn() || Boolean(state.result);
-  endButton.disabled = locked;
+  endButton.hidden = !mode || !state.played || state.turn !== playerTeam() || Boolean(state.result);
+  endButton.disabled = !playerCanAct();
 }
 
 function renderBoard() {
-  const inputAllowed = mode && !locked && !botTurn() && !state.result;
+  const inputAllowed = playerCanAct();
   const options = new Map(inputAllowed ? actionsFor(state, selected, activeBonus).map(action => [action.to, action.kind]) : []);
   const available = new Set(inputAllowed ? state.robots.filter(robot => actionsFor(state, robot.id, activeBonus).length).map(robot => robot.id) : []);
   for (const [index, cell] of cells.entries()) {
@@ -294,17 +310,38 @@ function renderTurn() {
   const name = TEAMS[turn].name;
   let status = `Ход · ${name}`;
   if (result?.winner) {
-    const reason = result.reason === 'raid' ? 'база захвачена' : 'отряд соперника уничтожен';
+    const reason = { raid: 'база захвачена', elimination: 'отряд соперника уничтожен', surrender: 'соперник сдался' }[result.reason];
     status = `Победа «${TEAMS[result.winner].name}» · ${reason}`;
   } else if (result) {
     status = 'Ничья';
+  } else if (networkMatch?.status === 'cancelled') {
+    status = 'Партия закрыта';
+  } else if (networkMatch?.mode === 'pvp') {
+    status = state.turn === networkMatch.team ? `Ваш ход · ${name}` : `Ход · ${networkMatch.opponent}`;
   }
+  if (networkError) status = networkError;
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
   const shot = !result && lastAction?.kind === 'attack' ? lastAction : null;
   const report = shot ? `${TEAMS[shot.team].name} · ${shot.missed ? 'Промах' : 'Попадание'}` : '';
   if (shot) shotResult.dataset.owner = shot.team;
   if (shotResult.textContent !== report) shotResult.textContent = report;
   renderBonusStrips();
+  renderClock();
+}
+
+function renderClock() {
+  const clock = byId('match-clock');
+  clock.hidden = !networkMatch?.deadline;
+  if (clock.hidden) return;
+  const seconds = Math.max(0, Math.ceil((networkMatch.deadline - Date.now() - clockOffset) / 1000));
+  const text = `${seconds} с`;
+  if (clock.textContent !== text) {
+    clock.textContent = text;
+    if (seconds === 0) {
+      renderBoard();
+      renderBonusStrips();
+    }
+  }
 }
 
 function animate(event) {
@@ -367,7 +404,7 @@ function rememberPosition() {
 }
 
 function botCanAct() {
-  return !locked && botTurn() && !document.querySelector('dialog[open]');
+  return !networkMatch && !locked && botTurn() && !document.querySelector('dialog[open]');
 }
 
 function receiveBotMove(id, action) {
@@ -418,6 +455,7 @@ function scheduleBot() {
 
 function perform(id, to, bonus = null) {
   if (locked) return;
+  if (networkMatch) return submitMove({ kind: 'act', id, to, bonus });
   const update = act(state, id, to, bonus);
   if (!update) return;
   const currentGame = generation;
@@ -430,6 +468,7 @@ function perform(id, to, bonus = null) {
   renderBonusStrips();
   state = update.state;
   rememberPosition();
+  saveGuest();
   renderBoard();
   animate(event);
   playSound(settings, event, state.result);
@@ -447,7 +486,7 @@ function perform(id, to, bonus = null) {
 }
 
 function clickCell(index) {
-  if (!mode || locked || botTurn() || state.result) return;
+  if (!playerCanAct()) return;
   const action = actionsFor(state, selected, activeBonus).find(option => option.to === index);
   if (action) {
     perform(selected, index, activeBonus);
@@ -498,8 +537,13 @@ board.addEventListener('keydown', event => {
 
 function finishTurn() {
   if (locked || !state.played || state.result) return;
+  if (networkMatch) {
+    if (playerCanAct()) submitMove({ kind: 'pass' });
+    return;
+  }
   state = endTurn(state);
   rememberPosition();
+  saveGuest();
   activeBonus = null;
   selected = null;
   renderBoard();
@@ -514,8 +558,9 @@ endButton.addEventListener('click', () => {
 });
 
 function openNew() {
-  newForm.elements.mode.value = mode ?? 'local';
-  newDialog.showModal();
+  newForm.elements.mode.value = mode === 'bot' ? 'bot' : 'local';
+  showBotOptions();
+  if (!newDialog.open) newDialog.showModal();
 }
 newDialog.addEventListener('cancel', event => { if (!mode) event.preventDefault(); });
 document.querySelector('[data-open-rules]').addEventListener('click', () => rulesDialog.showModal());
@@ -547,25 +592,109 @@ settingsForm.addEventListener('change', event => {
   storePreferences(settings);
 });
 document.addEventListener('visibilitychange', () => updateSound(settings));
-for (const dialog of [rulesDialog, newDialog, settingsDialog]) {
+for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', scheduleBot);
 }
-newForm.addEventListener('submit', event => {
+newForm.addEventListener('change', showBotOptions);
+newForm.addEventListener('submit', async event => {
   event.preventDefault();
-  mode = newForm.elements.mode.value;
-  byId('close-new').hidden = false;
-  newDialog.close();
+  const picked = newForm.elements.mode.value;
+  const resume = event.submitter?.value === 'resume';
   updateSound(settings);
-  start();
+  if (picked === 'bot' && portal.onlineBot) {
+    const buttons = newForm.querySelectorAll('button[type="submit"]');
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      let match;
+      if (resume) {
+        ({ match } = await api('bot'));
+        if (match?.status !== 'active') throw new Error('В этой партии уже сыграли последний ход.');
+      } else {
+        ({ match } = await api('bot', { replace: availableSave }));
+      }
+      if (newDialog.open) startMatch(match);
+    } catch (error) {
+      showNewMessage(error.message.startsWith('В этой') ? error.message : messageFor(error));
+    } finally {
+      buttons.forEach(button => { button.disabled = false; });
+    }
+    return;
+  }
+  const guest = picked === 'bot' && resume ? readGuest() : null;
+  start(picked, guest?.state);
+  if (guest) recentPositions.splice(0, recentPositions.length, ...guest.recentPositions);
+  saveGuest();
+  scheduleBot();
 });
 
-function start() {
+function showNewMessage(message) {
+  byId('new-message').textContent = message;
+  byId('new-message').hidden = !message;
+}
+
+function readGuest() {
+  try {
+    const save = JSON.parse(localStorage.getItem(guestSaveKey));
+    return save?.state && Array.isArray(save.recentPositions) ? save : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGuest() {
+  if (mode !== 'bot' || networkMatch) return;
+  try {
+    if (state.result) localStorage.removeItem(guestSaveKey);
+    else localStorage.setItem(guestSaveKey, JSON.stringify({ state, recentPositions }));
+  } catch { /* Local storage may be disabled. */ }
+}
+
+async function showBotOptions() {
+  const ticket = ++menuRequest;
+  const bot = newForm.elements.mode.value === 'bot';
+  availableSave = false;
+  byId('continue-bot').hidden = true;
+  byId('start-game').firstChild.textContent = 'Начать игру ';
+  byId('start-game').disabled = false;
+  showNewMessage('');
+  if (!bot) return;
+  if (portal.onlineBot) byId('start-game').disabled = true;
+  try {
+    const saved = portal.onlineBot ? (await api('bot')).match?.status === 'active' : Boolean(readGuest());
+    if (ticket !== menuRequest) return;
+    availableSave = saved;
+    byId('continue-bot').hidden = !saved;
+    byId('start-game').firstChild.textContent = saved ? 'Начать заново ' : 'Начать игру ';
+  } catch (error) {
+    if (ticket === menuRequest) showNewMessage(messageFor(error));
+  } finally {
+    if (ticket === menuRequest) byId('start-game').disabled = false;
+  }
+}
+
+function setMatchUrl(match) {
+  const url = new URL(location.href);
+  url.searchParams.delete('login');
+  url.searchParams.delete('invite');
+  if (match) url.searchParams.set('match', match.id);
+  else url.searchParams.delete('match');
+  history.replaceState(null, '', url);
+}
+
+function start(picked, position = newGame(), match = null) {
   generation++;
   clearTimeout(botTimer);
+  clearTimeout(pollTimer);
   pendingBot = null;
   botWorker?.terminate();
   botWorker = null;
-  state = newGame();
+  mode = picked;
+  networkMatch = match;
+  networkError = '';
+  state = position;
+  setMatchUrl(match);
+  byId('close-new').hidden = false;
+  newDialog.close();
   boardPanel.dataset.mode = mode;
   document.documentElement.dataset.field = fieldForMatch(settings.field);
   recentPositions.length = 0;
@@ -582,6 +711,94 @@ function start() {
   renderTurn();
   renderBases();
 }
+
+function syncMatch(match) {
+  if (match.id !== networkMatch?.id || match.version < networkMatch.version) return;
+  clockOffset = match.serverTime - Date.now();
+  if (match.version === networkMatch.version) return;
+  const animateAction = match.version === networkMatch.version + 1 && match.event && tokens.has(match.event.id);
+  networkMatch = match;
+  networkError = '';
+  state = match.state;
+  activeBonus = selected = null;
+  lastAction = match.event;
+  if (animateAction) {
+    animate(match.event);
+    playSound(settings, match.event, state.result);
+  } else {
+    effects.replaceChildren();
+    populateObjects();
+  }
+  renderBoard();
+  renderTurn();
+  renderBases();
+}
+
+function pollMatch() {
+  clearTimeout(pollTimer);
+  if (networkMatch?.status !== 'active') return;
+  const currentGame = generation;
+  const id = networkMatch.id;
+  pollTimer = setTimeout(async () => {
+    try {
+      const { match } = await api('matches/' + id);
+      if (currentGame !== generation) return;
+      syncMatch(match);
+      if (networkError) {
+        networkError = '';
+        renderTurn();
+      }
+    } catch (error) {
+      if (currentGame !== generation) return;
+      networkError = messageFor(error);
+      renderTurn();
+    }
+    pollMatch();
+  }, mode === 'bot' && botTurn() ? 350 : 850);
+}
+
+function startMatch(match) {
+  clockOffset = match.serverTime - Date.now();
+  start(match.mode, match.state, match);
+  pollMatch();
+}
+
+async function submitMove(input) {
+  if (!networkMatch || locked) return;
+  const currentGame = generation;
+  locked = true;
+  renderBoard();
+  renderTurn();
+  try {
+    const { match } = await api('matches/' + networkMatch.id, { ...input, version: networkMatch.version });
+    if (currentGame === generation) syncMatch(match);
+  } catch (error) {
+    if (currentGame !== generation) return;
+    if (error.data?.match) syncMatch(error.data.match);
+    networkError = messageFor(error);
+  } finally {
+    if (currentGame === generation) {
+      locked = false;
+      renderBoard();
+      renderTurn();
+      pollMatch();
+    }
+  }
+}
+
+const portal = createPortal({
+  startMatch, currentMatch: () => networkMatch, submitMove,
+  returnToGameMenu(reset = false) {
+    if (reset) {
+      start('local');
+      renderBoard();
+      return;
+    }
+    if (!mode && !document.querySelector('dialog[open]')) openNew();
+  },
+});
+byId('match-clock').onclick = () => portal.openLobby();
+setInterval(renderClock, 250);
 populateConstructor();
 populateBonusStrips();
 renderAppearance();
@@ -589,3 +806,4 @@ populateObjects();
 renderBoard();
 renderTurn();
 openNew();
+portal.init();
