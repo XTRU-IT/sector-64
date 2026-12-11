@@ -33,6 +33,34 @@ function setMessage(id, text) {
   item.hidden = !text;
 }
 
+function statsCard(title, stats) {
+  const card = document.createElement('section');
+  card.className = 'profile-card';
+  const header = document.createElement('div');
+  header.className = 'profile-card-heading';
+  const heading = document.createElement('h4');
+  heading.textContent = title;
+  const rate = document.createElement('span');
+  rate.className = 'profile-rate';
+  rate.textContent = stats.percent === null ? '— %' : percent(stats.percent);
+  rate.title = 'Процент побед';
+  header.append(heading, rate);
+
+  const values = document.createElement('dl');
+  values.className = 'profile-counts';
+  for (const [label, key] of [['Игры', 'games'], ['Победы', 'wins'], ['Поражения', 'losses'], ['Ничьи', 'draws']]) {
+    const item = document.createElement('div');
+    const name = document.createElement('dt');
+    name.textContent = label;
+    const value = document.createElement('dd');
+    value.textContent = stats[key];
+    item.append(name, value);
+    values.append(item);
+  }
+  card.append(header, values);
+  return card;
+}
+
 export function createPortal({ startMatch, currentMatch, submitMove, returnToGameMenu }) {
   const account = byId('account-dialog');
   const lobby = byId('online-dialog');
@@ -54,26 +82,16 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
   let openOnlineAfterNick = false;
 
   function displayAccount(error = '') {
-    login.hidden = !enabled || Boolean(me);
+    byId('account-login').hidden = !enabled || Boolean(me);
     login.href = '/api/auth/start' + (invite ? '?invite=' + invite : '');
     nickForm.hidden = !me || Boolean(me.nick);
-    byId('account-logout').hidden = !me;
+    byId('account-footer').hidden = !me;
     setMessage('account-message', error || (!enabled && !me ? labels.login_unavailable : ''));
     const stats = byId('account-stats');
     stats.hidden = !me?.nick;
-    stats.replaceChildren();
     if (!me?.nick) return;
-    const name = document.createElement('h3');
-    name.textContent = me.nick;
-    stats.append(name);
-    for (const [mode, title] of [['bot', 'С ботом'], ['pvp', 'С игроками']]) {
-      const { games, wins, losses, draws, percent: rate } = me.stats[mode];
-      const heading = document.createElement('strong');
-      heading.textContent = title;
-      const values = document.createElement('p');
-      values.textContent = `Игры ${games} · Победы ${wins} · Поражения ${losses} · Ничьи ${draws} · ${percent(rate)}`;
-      stats.append(heading, values);
-    }
+    byId('account-name').textContent = me.nick;
+    byId('account-modes').replaceChildren(statsCard('С ботом', me.stats.bot), statsCard('С игроками', me.stats.pvp));
   }
 
   async function refresh() {
@@ -115,8 +133,10 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
     if (waiting) byId('invite-link').value = location.origin + '/?invite=' + waiting.id;
     byId('cancel-wait').hidden = !waiting && !queue;
     byId('surrender').hidden = !live;
+    byId('online-footer').hidden = !waiting && !queue && !live;
+    byId('online-message').toggleAttribute('data-waiting', Boolean(waiting || queue));
     setMessage('online-message', message || (waiting ? 'Ждём друга.' :
-      queue ? 'Ищем соперника…' : live ? 'Соперник · ' + currentMatch().opponent : 'Пригласите друга или найдите соперника.'));
+      queue ? 'Ищем соперника…' : live ? 'Соперник · ' + currentMatch().opponent : ''));
   }
 
   function pollLobby() {
@@ -193,8 +213,10 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
     const query = new URLSearchParams(new FormData(filters));
     query.set('offset', offset);
     const table = byId('leader-table');
-    table.hidden = true;
-    byId('leaders-prev').hidden = byId('leaders-next').hidden = true;
+    const results = byId('leader-results');
+    const pages = byId('leader-pages');
+    results.hidden = true;
+    pages.hidden = true;
     setMessage('leaders-message', 'Загрузка…');
     try {
       const { total, rows } = await api('leaders?' + query);
@@ -208,9 +230,12 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
         }
         return row;
       }));
-      table.hidden = !rows.length;
-      byId('leaders-prev').hidden = offset === 0;
-      byId('leaders-next').hidden = offset + rows.length >= total;
+      results.hidden = !rows.length;
+      results.scrollTop = 0;
+      pages.hidden = total <= 50;
+      byId('leader-range').textContent = `${offset + 1}–${offset + rows.length} / ${total}`;
+      byId('leaders-prev').disabled = offset === 0;
+      byId('leaders-next').disabled = offset + rows.length >= total;
     } catch (error) {
       if (serial === leadersRequest) setMessage('leaders-message', messageFor(error));
     }
