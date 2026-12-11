@@ -18,6 +18,9 @@ const ICONS = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
   trophy: '<path d="M7 4h10v6a5 5 0 0 1-10 0V4Zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 3v5m-4 0h8"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+  local: '<circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2m2-16a3 3 0 0 1 0 6m1 3a5 5 0 0 1 5 5v2"/>',
+  bot: '<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 3v4M2 12v3m20-3v3M8 13h.5m7 0h.5M9 17h6"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
@@ -31,7 +34,10 @@ const shotResult = byId('shot-result');
 const boardPanel = boardStatus.closest('.board-panel');
 const newDialog = byId('new-dialog');
 const rulesDialog = byId('rules-dialog');
-const newForm = byId('new-form');
+const botCard = byId('new-bot');
+const botOptions = byId('bot-options');
+const resumeBot = byId('continue-bot');
+const restartBot = byId('restart-bot');
 const settingsDialog = byId('settings-dialog');
 const settingsForm = byId('settings-form');
 const preview = byId('robot-preview');
@@ -62,7 +68,6 @@ let pollTimer;
 let networkError = '';
 let clockOffset = 0;
 const guestSaveKey = 'sector64-bot-save-v1';
-let availableSave = false;
 let menuRequest = 0;
 
 const tokens = new Map();
@@ -558,9 +563,12 @@ endButton.addEventListener('click', () => {
 });
 
 function openNew() {
-  newForm.elements.mode.value = mode === 'bot' ? 'bot' : 'local';
-  showBotOptions();
-  if (!newDialog.open) newDialog.showModal();
+  if (newDialog.open) return;
+  menuRequest++;
+  setBotOptions(false);
+  setBotBusy(false);
+  showNewMessage('');
+  newDialog.showModal();
 }
 newDialog.addEventListener('cancel', event => { if (!mode) event.preventDefault(); });
 document.querySelector('[data-open-rules]').addEventListener('click', () => rulesDialog.showModal());
@@ -595,37 +603,17 @@ document.addEventListener('visibilitychange', () => updateSound(settings));
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', scheduleBot);
 }
-newForm.addEventListener('change', showBotOptions);
-newForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  const picked = newForm.elements.mode.value;
-  const resume = event.submitter?.value === 'resume';
+byId('new-local').addEventListener('click', () => {
+  menuRequest++;
   updateSound(settings);
-  if (picked === 'bot' && portal.onlineBot) {
-    const buttons = newForm.querySelectorAll('button[type="submit"]');
-    buttons.forEach(button => { button.disabled = true; });
-    try {
-      let match;
-      if (resume) {
-        ({ match } = await api('bot'));
-        if (match?.status !== 'active') throw new Error('В этой партии уже сыграли последний ход.');
-      } else {
-        ({ match } = await api('bot', { replace: availableSave }));
-      }
-      if (newDialog.open) startMatch(match);
-    } catch (error) {
-      showNewMessage(error.message.startsWith('В этой') ? error.message : messageFor(error));
-    } finally {
-      buttons.forEach(button => { button.disabled = false; });
-    }
-    return;
-  }
-  const guest = picked === 'bot' && resume ? readGuest() : null;
-  start(picked, guest?.state);
-  if (guest) recentPositions.splice(0, recentPositions.length, ...guest.recentPositions);
-  saveGuest();
-  scheduleBot();
+  start('local');
 });
+botCard.addEventListener('click', () => {
+  if (!botOptions.hidden) setBotOptions(false);
+  else chooseBot();
+});
+resumeBot.addEventListener('click', () => chooseBot('resume'));
+restartBot.addEventListener('click', () => chooseBot('restart'));
 
 function showNewMessage(message) {
   byId('new-message').textContent = message;
@@ -649,26 +637,58 @@ function saveGuest() {
   } catch { /* Local storage may be disabled. */ }
 }
 
-async function showBotOptions() {
+function setBotOptions(visible) {
+  botOptions.hidden = !visible;
+  botCard.setAttribute('aria-expanded', String(visible));
+}
+
+function setBotBusy(busy) {
+  for (const button of [botCard, resumeBot, restartBot]) button.disabled = busy;
+}
+
+async function chooseBot(choice) {
   const ticket = ++menuRequest;
-  const bot = newForm.elements.mode.value === 'bot';
-  availableSave = false;
-  byId('continue-bot').hidden = true;
-  byId('start-game').firstChild.textContent = 'Начать игру ';
-  byId('start-game').disabled = false;
+  const activeMenu = () => ticket === menuRequest && newDialog.open;
+  const cloud = portal.onlineBot;
+  const guest = cloud ? null : readGuest();
   showNewMessage('');
-  if (!bot) return;
-  if (portal.onlineBot) byId('start-game').disabled = true;
+  updateSound(settings);
+  if (cloud) setBotBusy(true);
+  let focusResume = false;
+  let focusCard = false;
   try {
-    const saved = portal.onlineBot ? (await api('bot')).match?.status === 'active' : Boolean(readGuest());
-    if (ticket !== menuRequest) return;
-    availableSave = saved;
-    byId('continue-bot').hidden = !saved;
-    byId('start-game').firstChild.textContent = saved ? 'Начать заново ' : 'Начать игру ';
+    // Let the player decide explicitly before replacing a saved position.
+    let match = cloud && choice !== 'restart' ? (await api('bot')).match : null;
+    if (!activeMenu()) return;
+    const saved = cloud ? match?.status === 'active' : Boolean(guest);
+    if (!choice && saved) {
+      setBotOptions(true);
+      focusResume = true;
+      return;
+    }
+    if (choice === 'resume' && !saved) {
+      setBotOptions(false);
+      showNewMessage('Сохранённая партия уже завершилась.');
+      focusCard = true;
+      return;
+    }
+    if (cloud) {
+      if (choice !== 'resume') ({ match } = await api('bot', { replace: choice === 'restart' }));
+      if (activeMenu()) startMatch(match);
+      return;
+    }
+    start('bot', choice === 'resume' ? guest.state : undefined);
+    if (choice === 'resume') recentPositions.splice(0, recentPositions.length, ...guest.recentPositions);
+    saveGuest();
+    scheduleBot();
   } catch (error) {
-    if (ticket === menuRequest) showNewMessage(messageFor(error));
+    if (activeMenu()) showNewMessage(messageFor(error));
   } finally {
-    if (ticket === menuRequest) byId('start-game').disabled = false;
+    if (activeMenu()) {
+      setBotBusy(false);
+      if (focusResume) resumeBot.focus();
+      if (focusCard) botCard.focus();
+    }
   }
 }
 

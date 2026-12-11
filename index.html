@@ -154,29 +154,44 @@
   </dialog>
 
   <dialog id="new-dialog" aria-labelledby="new-title">
-    <div class="dialog-heading"><h2 id="new-title">Новая игра</h2><form id="close-new" method="dialog" hidden><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
-    <form id="new-form">
-      <fieldset class="mode-options" aria-label="Режим игры">
-        <label class="mode-card">
-          <input type="radio" name="mode" value="local" checked>
+    <div class="dialog-heading"><h2 id="new-title" tabindex="-1" autofocus>Новая игра</h2><form id="close-new" method="dialog" hidden><button class="button icon-button" aria-label="Закрыть" data-icon="close"></button></form></div>
+    <div class="new-menu">
+      <button id="new-online" class="mode-card mode-online" type="button" aria-haspopup="dialog" hidden>
+        <img src="./assets/modes/online-duel.webp" width="1080" height="540" alt="">
+        <span class="online-copy">
+          <span class="mode-icon" data-icon="globe" aria-hidden="true"></span>
+          <strong>Онлайн-дуэль</strong>
+          <small>Друг или случайный соперник</small>
+        </span>
+        <span class="mode-arrow" data-icon="arrow" aria-hidden="true"></span>
+      </button>
+      <div class="mode-options" role="group" aria-label="Локальные режимы">
+        <button id="new-local" class="mode-card" type="button">
           <img src="./assets/modes/duel.webp" width="720" height="360" alt="">
-          <strong>Дуэль</strong>
-        </label>
-        <label class="mode-card">
-          <input type="radio" name="mode" value="bot">
+          <span class="mode-caption">
+            <span class="mode-icon" data-icon="local" aria-hidden="true"></span>
+            <span><strong>Дуэль</strong><small>На одном экране</small></span>
+          </span>
+        </button>
+        <button id="new-bot" class="mode-card" type="button" aria-controls="bot-options" aria-expanded="false">
           <img src="./assets/modes/bot.webp" width="720" height="360" alt="">
-          <strong>Против бота</strong>
-        </label>
-      </fieldset>
-      <p id="new-message" role="status" hidden></p>
-      <div class="dialog-actions game-actions">
-        <button id="new-online" class="button button-ghost" type="button" hidden>Онлайн-дуэль</button>
-        <button id="new-account" class="button button-ghost" type="button" hidden>Профиль</button>
-        <button id="new-leaders" class="button button-ghost" type="button" hidden>Топ игроков</button>
-        <button id="continue-bot" class="button button-ghost" type="submit" value="resume" hidden>Продолжить</button>
-        <button id="start-game" class="button button-primary" type="submit">Начать игру <span data-icon="arrow"></span></button>
+          <span class="mode-caption">
+            <span class="mode-icon" data-icon="bot" aria-hidden="true"></span>
+            <strong>Против бота</strong>
+          </span>
+        </button>
       </div>
-    </form>
+      <div id="bot-options" class="bot-options" role="group" aria-label="Сохранённая партия с ботом" hidden>
+        <p>Есть сохранённая партия с ботом</p>
+        <button id="continue-bot" class="button button-primary" type="button"><span data-icon="arrow" aria-hidden="true"></span>Продолжить</button>
+        <button id="restart-bot" class="button button-ghost" type="button"><span data-icon="reset" aria-hidden="true"></span>Начать заново</button>
+      </div>
+      <p id="new-message" role="status" hidden></p>
+      <div class="new-shortcuts">
+        <button id="new-account" class="button button-ghost" type="button" aria-haspopup="dialog" hidden><span data-icon="user" aria-hidden="true"></span>Профиль</button>
+        <button id="new-leaders" class="button button-ghost" type="button" aria-haspopup="dialog" hidden><span data-icon="trophy" aria-hidden="true"></span>Топ игроков</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="account-dialog" aria-labelledby="account-title">

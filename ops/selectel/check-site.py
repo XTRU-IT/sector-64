@@ -32,8 +32,7 @@ with webdriver.Chrome(service=service, options=options) as browser:
     def start(mode):
         if not element("#new-dialog").is_displayed():
             click("[data-open-new]")
-        click(f"input[name=mode][value={mode}]")
-        click("#new-form button[type=submit]")
+        click(f"#new-{mode}")
         assert "Магма" in element("#board-status").text
         assert len(browser.find_elements(By.CSS_SELECTOR, ".relic")) == 8
         assert element("#own-bonuses").get_attribute("data-owner") == "red"
@@ -47,8 +46,9 @@ with webdriver.Chrome(service=service, options=options) as browser:
     browser.get(ORIGIN)
     assert browser.current_url.rstrip("/") == ORIGIN
     assert browser.execute_script("return window.isSecureContext")
-    matches("[...document.querySelectorAll('.mode-card img')].filter(i => i.naturalWidth).length === 2")
-    assert len({i.get_attribute("src") for i in browser.find_elements(By.CSS_SELECTOR, ".mode-card img")}) == 2
+    matches("document.querySelector('#new-online:not([hidden])') && "
+            "[...document.querySelectorAll('.mode-card img')].every(i => i.naturalWidth)")
+    assert len({i.get_attribute("src") for i in browser.find_elements(By.CSS_SELECTOR, ".mode-card img")}) == 3
     start("local")
     click("[data-open-rules]")
     matches("[...document.querySelectorAll('#rules-dialog img')].filter(i => i.naturalWidth).length === 4")
