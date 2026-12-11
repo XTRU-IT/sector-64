@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from './auth.js';
@@ -155,7 +155,7 @@ export function createApp(config) {
   return server;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   const port = Number(process.env.PORT ?? 8787);
   const app = createApp({
     origin: process.env.SECTOR64_ORIGIN ?? `http://127.0.0.1:${port}`,
