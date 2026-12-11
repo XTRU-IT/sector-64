@@ -1,7 +1,6 @@
 """Exercise the published game with a clean Chromium profile and a matching ChromeDriver."""
 
 import os
-from urllib.request import urlopen
 
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -102,9 +101,17 @@ with webdriver.Chrome(service=service, options=options) as browser:
     assert saw_bonus and saw_attack
     matches("""['step','shot-1','shot-2','shot-3','music'].every(name =>
       performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/'+name+'.mp3')))""")
-    for url in ["music", "step", "shot-1", "shot-2", "shot-3"]:
-        with urlopen(f"{ORIGIN}/assets/audio/{url}.mp3", timeout=10) as response:
-            assert response.headers.get_content_type() == "audio/mpeg"
+    audio_ok = browser.execute_async_script("""
+        const done = arguments[arguments.length - 1];
+        const audio = new AudioContext();
+        Promise.all(['music','step','shot-1','shot-2','shot-3'].map(async name => {
+            const response = await fetch('/assets/audio/' + name + '.mp3');
+            if (!response.ok || !response.headers.get('Content-Type').startsWith('audio/mpeg')) return false;
+            const decoded = await audio.decodeAudioData(await response.arrayBuffer());
+            return decoded.duration > 0;
+        })).then(results => done(results.every(Boolean))).catch(error => done(String(error)));
+    """)
+    assert audio_ok is True, audio_ok
     print("Duel, trophies, bonus earned and spent, attack and sound files: OK", flush=True)
 
     browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {
