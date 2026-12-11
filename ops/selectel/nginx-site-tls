@@ -1,0 +1,24 @@
+server {
+    listen 80;
+    server_name wp-games.com;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/sector64-acme; }
+    location / { return 301 https://wp-games.com$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    server_name wp-games.com;
+    ssl_certificate /etc/letsencrypt/live/wp-games.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/wp-games.com/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    root /srv/sector64/current;
+    index index.html;
+    charset utf-8;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options nosniff always;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/sector64-acme; }
+    location ~ /\. { return 404; }
+    location / { try_files $uri $uri/ =404; }
+}

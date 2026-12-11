@@ -1,0 +1,9 @@
+[Unit]
+Description=Switch wp-games.com to automatic renewal after a successful ACME staging check
+After=network-online.target nginx.service
+ConditionPathExists=/etc/letsencrypt/renewal/wp-games.com.conf
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/grep -Eq "^authenticator *= *manual$" /etc/letsencrypt/renewal/wp-games.com.conf
+ExecStart=/usr/bin/certbot reconfigure --non-interactive --cert-name wp-games.com --webroot --webroot-path /var/www/sector64-acme --preferred-challenges http-01 --deploy-hook "/usr/bin/systemctl reload nginx"
