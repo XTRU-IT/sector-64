@@ -9,7 +9,7 @@ exec 9>release.lock
 flock -n 9 || exit 0
 
 # Only an explicit release tag triggers a deployment.
-latest=$(git ls-remote --refs --tags "$origin" 'refs/tags/selectel-release/*' |
+latest=$(timeout 25s git ls-remote --refs --tags "$origin" 'refs/tags/selectel-release/*' |
     awk '$2 ~ /^refs\/tags\/selectel-release\/[0-9]{8}T[0-9]{9}Z$/ {print $2, $1}' |
     sort | tail -1)
 [[ -n "$latest" ]] || exit 0
@@ -21,7 +21,7 @@ fi
 
 if [[ ! -d "$site/releases/$revision" ]]; then
     [[ -d repository.git ]] || git init --bare repository.git
-    git --git-dir=repository.git fetch --quiet --depth=1 --no-tags "$origin" "$tag"
+    timeout 60s git --git-dir=repository.git fetch --quiet --depth=1 --no-tags "$origin" "$tag"
     [[ $(git --git-dir=repository.git rev-parse 'FETCH_HEAD^{commit}') == "$revision" ]]
     stage=$(mktemp -d "$site/releases/.stage.XXXXXXXX")
     trap 'rm -rf -- "$stage"' EXIT

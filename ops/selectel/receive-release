@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+revision=${1:-}
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+site=/srv/sector64
+cd /var/lib/sector64-deploy
+exec 9>release.lock
+flock -w 15 9
+
+if [[ ! -d "$site/releases/$revision" ]]; then
+    stage=$(mktemp -d "$site/releases/.stage.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    tar -xf - --no-same-owner -C "$stage"
+    [[ -z $(find "$stage" -type l -print -quit) ]]
+    for required in index.html style.css app.js bot-worker.js assets/audio/music.mp3; do
+        test -s "$stage/$required"
+    done
+    printf '%s\n' "$revision" > "$stage/revision.txt"
+    chmod 755 "$stage"
+    mv -T "$stage" "$site/releases/$revision"
+    trap - EXIT
+fi
+
+ln -sfn "releases/$revision" "$site/.next"
+mv -Tf "$site/.next" "$site/current"
+touch "$site/release.changed"
+echo "Deployed $revision over SSH"

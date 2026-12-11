@@ -19,7 +19,9 @@ systemd читает их из `/etc/sector64/yandex.env`. Файл принад
 Node.js доступен по пути `/opt/sector64-node/bin/node`. Настройка служб
 описана в `ops/selectel/install.sh`, HTTPS и проксирование API — в
 `ops/selectel/nginx-site-tls`. Выкладку выполняет
-`ops/selectel/Publish-Sector64.ps1 -Revision <коммит-в-main>`. После
+`ops/selectel/Publish-Sector64.ps1 -Revision <коммит-в-main> -Direct`.
+Этот вариант передаёт релиз в Selectel через SSH-алиас `sector64`.
+Без `-Direct` релиз загружается по тегу с GitHub. После
 переключения каталога выпуска systemd перезапускает игровой сервер. Ревизия
 сайта доступна по `/revision.txt`, статус API — по `/api/health`.
 

@@ -6,7 +6,7 @@ if ! id sector64-deploy >/dev/null 2>&1; then
 fi
 install -d -o sector64-deploy -g sector64-deploy -m 755 /srv/sector64 /srv/sector64/releases
 install -d -m 755 /usr/local/lib/sector64 /var/www/sector64-acme
-install -m 755 pull-release /usr/local/lib/sector64/pull-release
+install -m 755 pull-release receive-release /usr/local/lib/sector64/
 install -m 644 sector64-release.service sector64-release.timer /etc/systemd/system/
 if [[ -x /opt/sector64-node/bin/node ]]; then
     if ! id sector64-api >/dev/null 2>&1; then
