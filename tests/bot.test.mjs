@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ADJACENT, BASES, act, actionsFor, botAction, endTurn, newGame, positionKey, publicPosition } from '../game.js';
+import { ADJACENT, BASES, act, botAction, newGame, positionKey, publicPosition, resumePosition } from '../game.js';
 import { duelPlan } from '../duel.js';
 
 function position(red, blue, artifacts) {
@@ -14,25 +14,32 @@ function position(red, blue, artifacts) {
 const choose = state => botAction(state, () => .5, { maxNodes: 16000, timeMs: Infinity });
 
 test('take a defended base with a stock of trophies', () => {
-  const state = position([6, 35], [BASES.blue, 55], { 0: 'attack' });
-  state.trophies = { blue: 3, red: 1 };
+  const state = position([6, 35], [BASES.blue, 55], {});
+  state.trophies = { blue: 3, red: 5 };
   const choice = choose(state);
   assert.deepEqual(choice, { id: 'red0', to: BASES.blue, kind: 'attack' });
   const won = act(state, choice.id, choice.to, null, () => .49);
-  assert.deepEqual(won.state.result, { winner: 'red', reason: 'raid' });
-  assert.deepEqual(won.state.trophies, { blue: 0, red: 4 });
+  assert.deepEqual(won.state.result, { winner: 'red', reason: 'trophies' });
+  assert.deepEqual(won.state.trophies, { blue: 0, red: 8 });
   assert.equal(won.event.raided, 3);
   assert.equal(state.trophies.blue, 3);
 });
 
-test('scout an empty base and collect the last artifact without ending the match', () => {
+test('the last trophy wins only when its collector holds all eight', () => {
   const state = position([6, 9], [27, 55], { 10: 'point' });
+  state.trophies.red = 7;
   assert.equal(act(state, 'red0', BASES.blue).state.result, null);
+  assert.equal(choose(state).to, 10);
   const pickup = act(state, 'red1', 10).state;
-  assert.equal(pickup.result, null);
-  assert.deepEqual(pickup.trophies, { blue: 0, red: 1 });
+  assert.deepEqual(pickup.result, { winner: 'red', reason: 'trophies' });
+  assert.deepEqual(pickup.trophies, { blue: 0, red: 8 });
   assert.deepEqual(pickup.artifacts, {});
-  assert.notEqual(positionKey(state), positionKey({ ...state, trophies: { blue: 1, red: 0 } }));
+  const split = { ...state, trophies: { blue: 3, red: 4 } };
+  assert.notEqual(positionKey(state), positionKey(split));
+  assert.equal(act(split, 'red1', 10).state.result, null);
+  const raid = act(split, 'red0', BASES.blue).state;
+  assert.equal(raid.result, null);
+  assert.deepEqual(raid.trophies, { blue: 0, red: 7 });
 });
 
 test('destroying the last enemy robot still wins', () => {
@@ -40,10 +47,13 @@ test('destroying the last enemy robot still wins', () => {
   const move = choose(state);
   assert.equal(move.to, 36);
   assert.deepEqual(act(state, move.id, move.to, null, () => 0).state.result, { winner: 'red', reason: 'elimination' });
+  state.stock.red.attack = 1;
+  assert.equal(act(state, move.id, move.to, 'attack', () => 0).state.result.reason, 'elimination');
 });
 
 test('avoid giving an adjacent enemy a winning move onto the newly stocked base', () => {
   const state = position([1, 41], [48, 62], { 0: 'point' });
+  state.trophies.blue = 7;
   const pickup = act(state, 'red0', 0).state;
   assert.equal(act(pickup, 'blue0', BASES.red).state.result.winner, 'blue');
   const move = choose(state);
@@ -56,12 +66,14 @@ test('take the undefended robot when the other capture loses the attacker', () =
   assert.deepEqual(choose(state), { id: 'red0', to: 26, kind: 'attack' });
 });
 
-test('decline an optional step that would lose the last robot', () => {
+test('resume an older save by passing the already completed turn and keeping its bonus', () => {
   const state = position([0], [2, 16], { 45: 'attack', 63: 'point' });
   state.stock.red.move = 1;
   state.played = true;
-  assert.deepEqual(choose(state), { kind: 'pass' });
-  assert.equal(endTurn(state).stock.red.move, 1);
+  assert.equal(resumePosition(state).turn, 'blue');
+  assert.equal(resumePosition(state).stock.red.move, 1);
+  state.trophies.red = 8;
+  assert.deepEqual(resumePosition(state).result, { winner: 'red', reason: 'trophies' });
 });
 
 test('only revealed counts affect decisions, hidden contents are never read', () => {
@@ -77,16 +89,17 @@ test('only revealed counts affect decisions, hidden contents are never read', ()
   assert.deepEqual(state.remainingBonuses, { move: 0, attack: 1, point: 1 });
 });
 
-test('search combines a pickup with an optional 50% bonus attack in the same turn', () => {
-  const shot = position([10], [19], { 18: 'attack', 63: 'attack' });
-  assert.equal(choose(shot).to, 18);
-  const bonus = act(shot, 'red0', 18).state;
-  assert.deepEqual(choose(bonus), { id: 'red0', to: 19, kind: 'attack', bonus: 'attack' });
+test('search combines a bonus move and ordinary action to win before the opponent plays', () => {
+  const state = position([5], [19, 42], {});
+  state.trophies.blue = 7;
+  state.trophies.red = 1;
+  state.stock.red.move = 1;
+  assert.deepEqual(choose(state), { id: 'red0', to: 6, kind: 'move', bonus: 'move' });
 });
 
 test('win a race for a distant base when the rival has no route to victory', () => {
   const state = position([0], [48], {});
-  state.trophies.blue = 2;
+  state.trophies = { red: 6, blue: 2 };
   assert.deepEqual(choose(state), { id: 'red0', to: 1, kind: 'move' });
 });
 
@@ -123,20 +136,18 @@ test('a missed shot leaves both robots and any contested artifact or base stock 
   assert.equal(hit.event.missed, false);
   assert.deepEqual(hit.state.trophies, { blue: 0, red: 3 });
   assert.equal(hit.state.stock.red.move, 1);
-  assert.deepEqual(hit.state.result, { winner: 'red', reason: 'raid' });
+  assert.deepEqual(hit.state.result, { winner: 'red', reason: 'elimination' });
 });
 
-test('a bonus survives a pass and can be spent on a different robot before the regular action', () => {
+test('a bonus survives the automatic turn change and can be spent on a different robot', () => {
   const state = position([10, 25], [61], { 18: 'move' });
   const pickup = act(state, 'red0', 18).state;
-  assert.equal(pickup.played, true);
+  assert.equal(pickup.turn, 'blue');
   assert.equal(pickup.stock.red.move, 1);
-  assert.deepEqual(actionsFor(pickup, 'red1'), []);
-  const blue = endTurn(pickup);
-  const red = act(blue, 'blue0', 60).state;
+  assert.equal(act(pickup, 'red1', 26, 'move'), null);
+  const red = act(pickup, 'blue0', 60).state;
   const bonus = act(red, 'red1', 26, 'move').state;
   assert.equal(bonus.stock.red.move, 0);
-  assert.equal(bonus.played, false);
   assert.equal(bonus.turn, 'red');
   assert.equal(act(bonus, 'red0', 19).state.turn, 'blue');
 });
@@ -147,9 +158,8 @@ test('a missed bonus shot spends one charge and keeps the normal action open', (
   assert.equal(act(state, 'red0', 11, 'attack'), null);
   const miss = act(state, 'red0', 18, 'attack', () => .99).state;
   assert.equal(miss.stock.red.attack, 1);
-  assert.equal(miss.played, false);
   assert.equal(miss.turn, 'red');
-  assert.equal(act(miss, 'red1', 26).state.played, true);
+  assert.equal(act(miss, 'red1', 26).state.turn, 'blue');
 });
 
 test('there are eight physical trophies and only one per pyramid', () => {

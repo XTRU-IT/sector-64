@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
-import { act, endTurn, skipTurn, newGame, other, positionKey, publicPosition } from '../rules.js';
+import { act, skipTurn, newGame, other, positionKey, publicPosition, resumePosition } from '../rules.js';
 
 const TURN_MS = 60_000;
 const WAIT_MS = 60_000;
@@ -102,10 +102,13 @@ export function createMatches(db, now = Date.now) {
   function tick(match) {
     const time = now();
     if (match.status === 'waiting' && match.updated <= time - INVITE_MS) return cancel(match);
-    if (match.status !== 'active' || match.mode !== 'pvp') return match;
+    if (match.status !== 'active') return match;
+    const position = JSON.parse(match.position);
+    const resumed = resumePosition(position);
+    if (resumed !== position) return save(match, resumed);
+    if (match.mode !== 'pvp') return match;
     if (match.red_seen <= time - INACTIVE_MS && match.blue_seen <= time - INACTIVE_MS) return cancel(match);
-    if (match.deadline > time) return match;
-    return save(match, skipTurn(JSON.parse(match.position)));
+    return match.deadline > time ? match : save(match, skipTurn(position));
   }
 
   function pump() {
@@ -119,10 +122,8 @@ export function createMatches(db, now = Date.now) {
           const current = get(request.id);
           if (current.status === 'active' && current.version === request.version && action) {
             const position = JSON.parse(current.position);
-            const update = action.kind === 'pass'
-              ? { state: endTurn(position) }
-              : act(position, action.id, action.to, action.bonus, random);
-            if (update && update.state !== position) {
+            const update = act(position, action.id, action.to, action.bonus, random);
+            if (update) {
               const next = save(current, update.state, update.event);
               working = null;
               scheduleBot(next);
@@ -160,6 +161,7 @@ export function createMatches(db, now = Date.now) {
 
   function view(match, player) {
     if (!match || (match.red !== player && match.blue !== player)) return null;
+    match = tick(match);
     const team = player === match.red ? 'red' : 'blue';
     const time = now();
     if (match.status === 'active' && match.mode === 'pvp' && match[team + '_seen'] < time - 10_000) {
@@ -262,7 +264,6 @@ export function createMatches(db, now = Date.now) {
       return { match: view(save(match, { ...position, result: { reason: 'surrender', winner: other(team) } }), player) };
     }
     if (position.turn !== team) return { error: 'not_your_turn', match: view(match, player) };
-    if (input.kind === 'pass' && position.played) return { match: view(save(match, endTurn(position)), player) };
     if (input.kind === 'act' && typeof input.id === 'string' && Number.isInteger(input.to) &&
         [null, 'move', 'attack'].includes(input.bonus ?? null)) {
       const change = act(position, input.id, input.to, input.bonus, random);

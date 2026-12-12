@@ -11,6 +11,7 @@ export const BONUSES = {
 const bonusKinds = Object.keys(BONUSES);
 
 export const BONUS_COUNTS = { move: 3, attack: 3, point: 2 };
+export const TROPHY_TOTAL = Object.values(BONUS_COUNTS).reduce((total, count) => total + count, 0);
 
 const START = {
   blue: [5, 6, 13, 14, 15, 21, 22, 23],
@@ -51,7 +52,6 @@ export function newGame(first = 'red', random = Math.random) {
     turn: first,
     turnNumber: 1,
     stock: { blue: { move: 0, attack: 0 }, red: { move: 0, attack: 0 } },
-    played: false,
     result: null,
   };
 }
@@ -62,7 +62,7 @@ function addActions(state, robot, actions, bonus) {
     const target = robotAt(state, to);
     if (target?.team === robot.team) continue;
     const kind = target ? 'attack' : 'move';
-    if (bonus ? kind === bonus : !state.played) actions.push({ id: robot.id, to, kind, ...(bonus && { bonus }) });
+    if (!bonus || kind === bonus) actions.push({ id: robot.id, to, kind, ...(bonus && { bonus }) });
   }
 }
 
@@ -101,13 +101,18 @@ function canPlay(state) {
     ADJACENT[robot.index].some(cell => robotAt(state, cell)?.team !== state.turn));
 }
 
-export function endTurn(state) {
+export function resumePosition(state) {
+  if (state.result) return state;
+  const winner = Object.keys(TEAMS).find(team => state.trophies[team] === TROPHY_TOTAL);
+  if (winner) return { ...state, result: { winner, reason: 'trophies' } };
+  // Older saves could pause after the ordinary action with a bonus still available.
   return state.played ? skipTurn(state) : state;
 }
 
 export function skipTurn(state) {
   if (state.result) return state;
-  const next = { ...state, turn: other(state.turn), turnNumber: state.turnNumber + 1, played: false };
+  const { played, ...position } = state;
+  const next = { ...position, turn: other(state.turn), turnNumber: state.turnNumber + 1 };
   if (canPlay(next)) return next;
   const afterPass = { ...next, turn: state.turn, turnNumber: next.turnNumber + 1 };
   return canPlay(afterPass) ? afterPass : { ...afterPass, result: { reason: 'draw' } };
@@ -127,7 +132,7 @@ export function applyLegalAction(state, action, artifact, missed = false) {
   const target = robotAt(state, to);
   const team = state.turn;
   const enemy = other(team);
-  const next = { ...state, played: state.played || !bonus };
+  const next = { ...state };
   let raided = 0;
   const pickup = missed ? undefined : artifact;
   const pickupBonus = pickup && Object.hasOwn(BONUSES, pickup);
@@ -149,14 +154,15 @@ export function applyLegalAction(state, action, artifact, missed = false) {
     }
     if (raided) {
       next.trophies = { ...next.trophies, [team]: next.trophies[team] + raided, [enemy]: 0 };
-      next.result = { winner: team, reason: 'raid' };
+    }
+    if (next.trophies[team] === TROPHY_TOTAL) {
+      next.result = { winner: team, reason: 'trophies' };
     } else if (!next.robots.some(robot => robot.team === enemy)) {
       next.result = { winner: team, reason: 'elimination' };
     }
   }
-  const keepTurn = next.result || !next.played || bonusKinds.some(kind => canUseBonus(next, kind));
   return {
-    state: keepTurn ? next : endTurn(next),
+    state: next.result || bonus ? next : skipTurn(next),
     event: { ...action, from: attacker.index, target, artifact: pickup, missed, raided, team },
   };
 }
@@ -176,6 +182,6 @@ export function positionKey(state) {
   }
   const bag = state.remainingBonuses || BONUS_COUNTS;
   const { blue, red } = state.stock;
-  return `${cells.join('')}/${state.turn}/${Number(state.played)}/${bag.move}${bag.attack}${bag.point}`
+  return `${cells.join('')}/${state.turn}/${bag.move}${bag.attack}${bag.point}`
     + `/${state.trophies.blue},${state.trophies.red}/${blue.move}${blue.attack}${red.move}${red.attack}`;
 }

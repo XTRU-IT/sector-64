@@ -1,11 +1,19 @@
 import { assembledRobot } from './robot-art.js';
 
 const STORAGE_KEY = 'sector64.preferences';
-export const palettes = {
-  blue: { cobalt: { hex: '#70dcff', hue: 0 }, jade: { hex: '#78efac', hue: -42 }, violet: { hex: '#c4a4ff', hue: 60 } },
-  red: { magma: { hex: '#ff887a', hue: 0 }, amber: { hex: '#ffd16e', hue: 32 }, rose: { hex: '#ff94cf', hue: -45 } },
+export const colors = {
+  red: { name: 'Красный', hex: '#ef494f' },
+  orange: { name: 'Оранжевый', hex: '#f68a34' },
+  yellow: { name: 'Жёлтый', hex: '#f8d349' },
+  green: { name: 'Зелёный', hex: '#48c477' },
+  cyan: { name: 'Голубой', hex: '#4bd9f4' },
+  blue: { name: 'Синий', hex: '#526cf1' },
+  violet: { name: 'Фиолетовый', hex: '#ab63f1' },
+  white: { name: 'Белый', hex: '#f2f5fc' },
+  black: { name: 'Чёрный', hex: '#232738' },
 };
-const standardColors = { blue: 'cobalt', red: 'magma' };
+const standardColors = { blue: 'cyan', red: 'red' };
+const previousColors = { cobalt: 'cyan', jade: 'green', magma: 'red', amber: 'yellow', rose: 'red' };
 const fields = ['blue-desert', 'red-sand', 'yellow-desert', 'concrete'];
 const previousFields = { sector: 'concrete', slate: 'concrete', sand: 'yellow-desert' };
 const parts = ['head', 'body', 'legs'];
@@ -25,9 +33,10 @@ export function loadPreferences() {
   };
   if (field === 'random' || fields.includes(field)) settings.field = field;
   else if (Object.hasOwn(previousFields, field)) settings.field = previousFields[field];
-  for (const team of Object.keys(palettes)) {
+  for (const team of Object.keys(standardColors)) {
     const color = stored?.colors?.[team];
-    settings.colors[team] = Object.hasOwn(palettes[team], color) ? color : standardColors[team];
+    settings.colors[team] = Object.hasOwn(colors, color) ? color
+      : Object.hasOwn(previousColors, color) ? previousColors[color] : standardColors[team];
     const kit = standardParts();
     for (const part of parts) {
       const option = stored?.parts?.[team]?.[part];
@@ -46,12 +55,8 @@ export function storePreferences(settings) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {}
 }
 
-export function palette(settings, team) {
-  return palettes[team][settings.colors[team]];
-}
-
 export function robotGraphic(settings, team) {
-  return assembledRobot(team, settings.parts[team], palette(settings, team).hue);
+  return assembledRobot(team, settings.parts[team], colors[settings.colors[team]].hex);
 }
 
 const stepSound = { url: './assets/audio/step.mp3', gain: .75 };

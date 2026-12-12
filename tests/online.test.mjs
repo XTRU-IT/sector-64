@@ -99,7 +99,8 @@ test('a saved bot game resumes in another session, cancels cleanly and only reco
   const db = openStore(f.database);
   const won = newGame();
   won.robots = [{ team: 'red', id: 'red-1', index: 6 }, { team: 'blue', id: 'blue-1', index: 23 }];
-  won.trophies.blue = 1;
+  won.trophies = { red: 5, blue: 3 };
+  won.artifacts = {};
   db.prepare('UPDATE matches SET position = ? WHERE id = ?').run(JSON.stringify(won), next.id);
   db.close();
   const play = { kind: 'act', id: 'red-1', to: 7, version: next.version };
@@ -128,12 +129,14 @@ test('invites, bonus timeouts, turn ownership and surrender produce one result f
   assert.equal(skipped.state.turn, 'blue');
   assert.deepEqual(skipped.state.robots, match.state.robots);
   const db = openStore(f.database);
-  const position = { ...newGame('blue'), played: true };
-  position.stock.blue.move = 1;
-  position.robots[0].index = 4;
+  const position = newGame('blue');
+  position.stock.blue.move = 2;
   db.prepare('UPDATE matches SET position = ? WHERE id = ?').run(JSON.stringify(position), match.id);
   db.close();
-  assert.equal((await a(path)).match.deadline, skipped.deadline);
+  const bonus = (await b(path, { kind: 'act', id: 'blue-1', to: 4, bonus: 'move', version: skipped.version })).match;
+  assert.equal(bonus.state.turn, 'blue');
+  assert.equal(bonus.deadline, skipped.deadline);
+  await b(path, { kind: 'pass', version: bonus.version }, 409);
   f.advance(60_000);
   const after = (await a(path)).match;
   assert.equal(after.state.turn, 'red');

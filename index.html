@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#272b3b">
-  <title>Сектор 64 — тактическая игра</title>
+  <meta name="theme-color" content="#edf1f8">
+  <meta property="og:title" content="Пирамида — тактическая игра">
+  <meta property="og:description" content="Соберите восемь трофеев или уничтожьте отряд соперника. Играйте с другом или против бота.">
+  <title>Пирамида — тактическая игра</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="identity"><span class="brand-mark" data-icon="brand"></span> СЕКТОР<span class="brand-number">64</span></div>
+      <div class="identity"><span class="brand-mark" data-icon="brand" aria-hidden="true"></span>Пирамида</div>
       <div class="top-actions">
         <button id="open-account" class="button button-ghost icon-button" type="button" aria-label="Профиль" hidden><span data-icon="user"></span></button>
         <button id="open-leaders" class="button button-ghost icon-button" type="button" aria-label="Топ игроков" hidden><span data-icon="trophy"></span></button>
@@ -40,11 +42,13 @@
           <div id="bases" class="bases" aria-hidden="true"></div>
           <div id="objects" class="objects" aria-hidden="true"></div>
           <div id="effects" class="effects" aria-hidden="true"></div>
+          <div id="board-result" class="board-result" aria-hidden="true" hidden>
+            <div class="result-card"><strong id="result-title"></strong><span id="result-reason"></span></div>
+          </div>
         </div>
       </div>
       <div id="own-bonuses" class="bonus-strip" role="group" aria-label="Свои бонусы">
         <span class="bonus-team"></span>
-        <button id="end-turn" class="button button-ghost" type="button" hidden>Завершить ход</button>
       </div>
     </section>
   </main>
@@ -94,14 +98,10 @@
         </fieldset>
         <fieldset class="settings-group">
           <legend id="builder-title">Конструктор роботов</legend>
-          <div class="settings-grid">
-            <label id="blue-color">Цвет роботов <select name="blueColor">
-              <option value="cobalt">Голубой</option><option value="jade">Мятный</option><option value="violet">Фиолетовый</option>
-            </select></label>
-            <label id="red-color">Цвет роботов <select name="redColor">
-              <option value="magma">Коралловый</option><option value="amber">Янтарный</option><option value="rose">Розовый</option>
-            </select></label>
-          </div>
+          <fieldset class="color-picker">
+            <legend>Цвет роботов</legend>
+            <div class="color-options" id="robot-colors"></div>
+          </fieldset>
           <div class="builder-layout">
             <div class="robot-preview" id="robot-preview" role="img"></div>
             <div class="builder-parts" id="builder-parts"></div>
@@ -138,14 +138,14 @@
           <dt><span data-icon="artifact" aria-hidden="true"></span>Артефакт</dt>
           <dd>
             <img src="./assets/rules/artifact.webp" width="624" height="256" alt="Робот входит на клетку с пирамидкой. Трофей отправляется на базу.">
-            В каждой из восьми пирамидок один трофей. В трёх есть доп. ход, в трёх — доп. выстрел. Бонус можно сохранить или применить кнопкой под полем к любому своему роботу до или после обычного действия.
+            В каждой из восьми пирамидок один трофей. В трёх есть доп. ход, в трёх — доп. выстрел. Бонус сохраняется, пока вы его не используете. Применяйте бонусы до обычного действия. После обычного действия ход сразу переходит сопернику.
           </dd>
         </div>
         <div>
           <dt><span data-icon="trophy" aria-hidden="true"></span>Победа</dt>
           <dd>
             <img src="./assets/rules/victory.webp" width="624" height="256" alt="Робот захватывает базу соперника и забирает оставленные там трофеи.">
-            Захватите базу соперника с трофеями или уничтожьте всех его роботов.
+            Соберите все 8 трофеев на своей базе или уничтожьте всех роботов соперника. Захват чужой базы переносит все её трофеи на вашу базу.
           </dd>
         </div>
       </dl>
@@ -226,7 +226,7 @@
       <button id="invite-friend" class="button button-ghost" type="button"><span data-icon="link" aria-hidden="true"></span>Пригласить друга</button>
     </div>
     <div id="invite-link-box" class="invite-options" hidden>
-      <label for="invite-link">Ссылка для друга</label>
+      <label for="invite-link">Приглашение в «Пирамиду»</label>
       <div class="invite-controls">
         <input id="invite-link" readonly>
         <button id="copy-invite" class="button button-primary" type="button"><span data-icon="copy" aria-hidden="true"></span>Скопировать</button>

@@ -1,14 +1,14 @@
 import {
-  act, actionsFor, canUseBonus, coordinate, endTurn, other, positionKey, publicPosition,
+  act, actionsFor, canUseBonus, coordinate, other, positionKey, publicPosition, resumePosition,
   BASES, BONUSES, newGame, robotAt, SIZE, TEAMS,
 } from './rules.js';
 import { botAction } from './bot.js';
-import { defaultBotAppearance, fieldForMatch, loadPreferences, palette, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
+import { colors, defaultBotAppearance, fieldForMatch, loadPreferences, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
 import { MODULES, moduleGraphic } from './robot-art.js';
 import { api, createPortal, messageFor } from './online.js';
 
 const ICONS = {
-  brand: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="m3 7 9 5 9-5M12 12v9.5M7.5 4.8l9 5v4.7"/>',
+  brand: '<path d="m11 3 10 13.5L13 21l-10-4.5L11 3Zm0 0 2 18M3 16.5l8-2 10 2"/>',
   book: '<path d="M12 6a6 6 0 0 0-5-2H3v14h4a6 6 0 0 1 5 2 6 6 0 0 1 5-2h4V4h-4a6 6 0 0 0-5 2Zm0 0v14"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   reset: '<path d="M4 10a8 8 0 1 1 1.5 7.5M4 4v6h6"/>',
@@ -40,6 +40,9 @@ const board = byId('board');
 const objects = byId('objects');
 const effects = byId('effects');
 const boardStatus = byId('board-status');
+const boardResult = byId('board-result');
+const resultTitle = byId('result-title');
+const resultReason = byId('result-reason');
 const shotResult = byId('shot-result');
 const boardPanel = boardStatus.closest('.board-panel');
 const newDialog = byId('new-dialog');
@@ -54,7 +57,6 @@ const preview = byId('robot-preview');
 const settings = loadPreferences();
 const moduleSwatches = [];
 let swatchPalette;
-const endButton = byId('end-turn');
 const bonusStrips = [byId('rival-bonuses'), byId('own-bonuses')];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -118,13 +120,6 @@ function appearance(team) {
 }
 
 function renderAppearance(updatePieces = true) {
-  const root = document.documentElement;
-  for (const team of Object.keys(TEAMS)) {
-    const { hex } = palette(appearance(team), team);
-    const rgb = hex.slice(1).match(/../g).map(channel => Number.parseInt(channel, 16)).join(' ');
-    root.style.setProperty(`--${team}`, hex);
-    root.style.setProperty(`--${team}-rgb`, rgb);
-  }
   if (updatePieces) {
     for (const robot of state.robots) {
       tokens.get(robot.id)?.querySelector('.piece').replaceChildren(robotGraphic(appearance(robot.team), robot.team));
@@ -135,18 +130,35 @@ function renderAppearance(updatePieces = true) {
 
 function renderPreview() {
   const team = settingsTeam;
-  const { hue } = palette(settings, team);
+  const { hex } = colors[settings.colors[team]];
   preview.className = `robot-preview ${team}`;
   preview.setAttribute('aria-label', `Внешний вид робота отряда «${TEAMS[team].name}»`);
   preview.replaceChildren(robotGraphic(settings, team));
-  const key = `${team}/${hue}`;
+  const key = `${team}/${hex}`;
   if (key !== swatchPalette) {
-    for (const { slot, module } of moduleSwatches) slot.replaceChildren(moduleGraphic(team, module, hue));
+    for (const { slot, module } of moduleSwatches) slot.replaceChildren(moduleGraphic(team, module, hex));
     swatchPalette = key;
   }
 }
 
 function populateConstructor() {
+  const palette = byId('robot-colors');
+  for (const [value, { name, hex }] of Object.entries(colors)) {
+    const swatch = document.createElement('label');
+    swatch.className = 'color-choice';
+    swatch.title = name;
+    swatch.style.setProperty('--swatch', hex);
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'robotColor';
+    input.value = value;
+    input.setAttribute('aria-label', name);
+    const dot = document.createElement('span');
+    dot.className = 'color-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    swatch.append(input, dot);
+    palette.append(swatch);
+  }
   const slots = byId('builder-parts');
   for (const [part, title] of Object.entries({ head: 'Голова', body: 'Торс', legs: 'Шасси' })) {
     const group = document.createElement('fieldset');
@@ -181,11 +193,8 @@ function renderSettings() {
   controls.music.checked = settings.music;
   controls.sounds.checked = settings.sounds;
   controls.field.value = settings.field;
-  controls.blueColor.value = settings.colors.blue;
-  controls.redColor.value = settings.colors.red;
+  controls.robotColor.value = settings.colors[settingsTeam];
   byId('builder-title').textContent = `Конструктор · ${TEAMS[settingsTeam].name}`;
-  byId('blue-color').hidden = controls.blueColor.disabled = settingsTeam !== 'blue';
-  byId('red-color').hidden = controls.redColor.disabled = settingsTeam !== 'red';
   const kit = settings.parts[settingsTeam];
   for (const [part, option] of Object.entries(kit)) controls.namedItem(part).value = option;
   renderPreview();
@@ -256,11 +265,10 @@ function populateBonusStrips() {
           renderBoard();
           renderTurn();
         });
-        strip.insertBefore(item, endButton);
       } else {
         item.setAttribute('role', 'img');
-        strip.append(item);
       }
+      strip.append(item);
     }
   }
 }
@@ -283,8 +291,6 @@ function renderBonusStrips() {
       }
     }
   }
-  endButton.hidden = !mode || !state.played || state.turn !== playerTeam() || Boolean(state.result);
-  endButton.disabled = !playerCanAct();
 }
 
 function renderBoard() {
@@ -324,16 +330,30 @@ function renderTurn() {
   boardPanel.dataset.team = result ? result.winner ?? 'neutral' : turn;
   const name = TEAMS[turn].name;
   let status = `Ход · ${name}`;
+  let title = '';
+  let reason = '';
+  boardResult.hidden = !result;
   if (result?.winner) {
-    const reason = { raid: 'база захвачена', elimination: 'отряд соперника уничтожен', surrender: 'соперник сдался' }[result.reason];
-    status = `Победа «${TEAMS[result.winner].name}» · ${reason}`;
+    const won = result.winner === playerTeam();
+    title = mode === 'local' ? `Победа «${TEAMS[result.winner].name}»` : won ? 'Вы победили' : 'Вы проиграли';
+    reason = {
+      trophies: 'Все 8 трофеев собраны',
+      elimination: 'Все роботы проигравшей стороны уничтожены',
+      raid: 'База с трофеями захвачена',
+      surrender: mode === 'local' ? 'Партия завершена сдачей' : won ? 'Соперник сдался' : 'Вы сдались',
+    }[result.reason] ?? '';
+    boardResult.dataset.outcome = mode === 'local' || won ? 'win' : 'loss';
+    status = [title, reason].filter(Boolean).join(' · ');
   } else if (result) {
-    status = 'Ничья';
+    title = status = 'Ничья';
+    boardResult.dataset.outcome = 'draw';
   } else if (networkMatch?.status === 'cancelled') {
     status = 'Партия закрыта';
   } else if (networkMatch?.mode === 'pvp') {
     status = state.turn === networkMatch.team ? `Ваш ход · ${name}` : `Ход · ${networkMatch.opponent}`;
   }
+  if (resultTitle.textContent !== title) resultTitle.textContent = title;
+  if (resultReason.textContent !== reason) resultReason.textContent = reason;
   if (networkError) status = networkError;
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
   const shot = !result && lastAction?.kind === 'attack' ? lastAction : null;
@@ -427,8 +447,7 @@ function receiveBotMove(id, action) {
   const samePosition = pendingBot.position === state;
   pendingBot = null;
   if (!samePosition || !action || !botCanAct()) return;
-  if (action.kind === 'pass') finishTurn();
-  else perform(action.id, action.to, action.bonus);
+  perform(action.id, action.to, action.bonus);
 }
 
 function useBotFallback() {
@@ -550,28 +569,6 @@ board.addEventListener('keydown', event => {
   cells[index + offset]?.focus();
 });
 
-function finishTurn() {
-  if (locked || !state.played || state.result) return;
-  if (networkMatch) {
-    if (playerCanAct()) submitMove({ kind: 'pass' });
-    return;
-  }
-  state = endTurn(state);
-  rememberPosition();
-  saveGuest();
-  activeBonus = null;
-  selected = null;
-  renderBoard();
-  renderTurn();
-  scheduleBot();
-}
-
-endButton.addEventListener('click', () => {
-  if (botTurn()) return;
-  finishTurn();
-  if (!state.result) cells[focusedIndex].focus({ preventScroll: true });
-});
-
 function openNew() {
   if (newDialog.open) return;
   menuRequest++;
@@ -602,8 +599,7 @@ settingsForm.addEventListener('change', event => {
       setTimeout(() => playSound(settings, { kind: 'move' }), 100);
     }
   } else {
-    if (name === 'blueColor') settings.colors.blue = value;
-    else if (name === 'redColor') settings.colors.red = value;
+    if (name === 'robotColor') settings.colors[team] = value;
     else settings.parts[team][name] = Number(value);
     renderAppearance();
   }
@@ -721,7 +717,7 @@ function start(picked, position = newGame(), match = null) {
   mode = picked;
   networkMatch = match;
   networkError = '';
-  state = position;
+  state = resumePosition(position);
   setMatchUrl(match);
   byId('close-new').hidden = false;
   newDialog.close();
