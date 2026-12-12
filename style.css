@@ -444,6 +444,7 @@ svg { width: 18px; height: 18px; flex: none; }
 }
 .base-stock i { width: .78em; height: .7em; background: var(--pyramid-faces); clip-path: var(--pyramid-shape); }
 .base-marker.occupied .base-stock { left: auto; right: 3%; translate: none; bottom: 4%; }
+.base-marker.blue .base-stock { inset: 6% 6% auto auto; translate: none; }
 .cell.last-from::before, .cell.last-to::before {
   content: '';
   position: absolute;
