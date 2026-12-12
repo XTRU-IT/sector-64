@@ -46,6 +46,7 @@ body {
   margin: 0;
   min-height: 100svh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(min-content, 1fr);
   background:
     radial-gradient(circle, #a5c9f117 1px, transparent 1px) 0 0 / 24px 24px,
@@ -767,6 +768,8 @@ dialog p, .rules-list dd { color: var(--muted); font-size: 14px; line-height: 1.
   .bonus-strip { gap: 4px; padding-left: 0; }
 }
 @media (max-width: 350px) {
+  .top-actions { flex: 1; min-width: 0; gap: 0; justify-content: flex-end; }
+  .top-actions .button { flex: 1; min-width: 0; max-width: 44px; }
   .invite-controls { grid-template-columns: minmax(0, 1fr); }
   .profile-counts dt { font-size: 10px; }
   .mode-caption { gap: 6px; padding-inline: 7px; }
