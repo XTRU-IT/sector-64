@@ -216,7 +216,7 @@ svg { width: 18px; height: 18px; flex: none; }
 }
 .row-labels { grid-row: 2; grid-template-rows: repeat(8, 1fr); justify-items: start; padding-left: 2px; }
 .board-area, .field-swatch {
-  --field-tint: color-mix(in srgb, var(--tile) 95%, transparent);
+  --field-tint: color-mix(in srgb, var(--tile) 46%, transparent);
   background-color: var(--tile);
   background-image: linear-gradient(var(--field-tint), var(--field-tint)), var(--field-texture);
   background-position: center;
