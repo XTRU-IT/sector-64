@@ -1,10 +1,12 @@
 import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from './auth.js';
 import { createMatches } from './matches.js';
 import { openStore } from './store.js';
+import { readRobot } from '../robot-config.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const types = {
@@ -107,6 +109,12 @@ export function createApp(config) {
       return json(res, 200, { player: { nick: profile.nick, stats: matches.stats(player.id) } });
     }
     if (!player.nick) return json(res, 403, { error: 'nick_required' });
+    if (path === '/api/appearance' && post) {
+      const body = await readBody(req);
+      const kit = readRobot(body.kit);
+      if (!kit) return json(res, 400, { error: 'invalid_appearance' });
+      return json(res, 200, { kit: matches.setAppearance(player.id, kit, body.seed === true) });
+    }
     if (path === '/api/bot' && get) return json(res, 200, { match: matches.bot(player.id) });
     if (path === '/api/bot' && post) {
       const body = await readBody(req);
@@ -148,10 +156,9 @@ export function createApp(config) {
       else res.destroy();
     });
   });
-  server.once('close', async () => {
-    await matches.close();
-    db.close();
-  });
+  server.storageClosed = once(server, 'close')
+    .then(() => matches.close())
+    .then(() => db.close());
   return server;
 }
 

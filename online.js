@@ -77,6 +77,7 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
   let queue = false;
   let lobbyBusy = false;
   let lobbyTimer;
+  let lobbyRevision = 0;
   let offset = 0;
   let leadersRequest = 0;
   let openOnlineAfterNick = false;
@@ -119,6 +120,7 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
 
   function finishLobby(match) {
     clearTimeout(lobbyTimer);
+    lobbyRevision++;
     waiting = null;
     queue = false;
     invite = null;
@@ -134,9 +136,11 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
     byId('cancel-wait').hidden = !waiting && !queue;
     byId('surrender').hidden = !live;
     byId('online-footer').hidden = !waiting && !queue && !live;
-    byId('online-message').toggleAttribute('data-waiting', Boolean(waiting || queue));
+    const notice = byId('online-message');
+    notice.toggleAttribute('data-waiting', Boolean(waiting || queue));
+    notice.toggleAttribute('data-searching', queue && !message);
     setMessage('online-message', message || (waiting ? 'Ждём друга.' :
-      queue ? 'Ищем соперника…' : live ? 'Соперник · ' + currentMatch().opponent : ''));
+      queue ? 'Ищем достойного соперника' : live ? 'Соперник · ' + currentMatch().opponent : ''));
   }
 
   function pollLobby() {
@@ -145,9 +149,10 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
     lobbyTimer = setTimeout(async () => {
       if (lobbyBusy) return pollLobby();
       const pendingInvite = waiting?.id;
+      const request = lobbyRevision;
       try {
         const { match, searching } = pendingInvite ? await api('matches/' + pendingInvite) : await api('queue');
-        if (!lobby.open || pendingInvite !== waiting?.id || (!waiting && !queue)) return;
+        if (!lobby.open || request !== lobbyRevision) return;
         if (match?.status === 'active') return finishLobby(match);
         if (match?.status === 'cancelled') {
           waiting = null;
@@ -157,7 +162,16 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
           displayLobby('Поиск завершён. Можно начать новый.');
         }
       } catch (error) {
-        if (lobby.open) displayLobby(messageFor(error));
+        if (!lobby.open || request !== lobbyRevision) return;
+        if (queue) {
+          queue = false;
+          displayLobby(messageFor(error));
+          return lobbyAction(async () => {
+            const { match } = await api('queue/cancel', {});
+            if (match?.status === 'active' && lobby.open) finishLobby(match);
+          });
+        }
+        displayLobby(messageFor(error));
       }
       pollLobby();
     }, waiting ? 850 : 1500);
@@ -165,6 +179,7 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
 
   async function lobbyAction(work) {
     if (lobbyBusy) return;
+    lobbyRevision++;
     lobbyBusy = true;
     const buttons = ['invite-friend', 'search-rival', 'cancel-wait'].map(byId);
     buttons.forEach(button => { button.disabled = true; });
@@ -291,13 +306,20 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
     displayLobby();
   });
   byId('search-rival').onclick = () => lobbyAction(async () => {
-    const { match } = await api('queue', {});
+    queue = true;
+    displayLobby();
+    let match;
+    try {
+      ({ match } = await api('queue', {}));
+    } catch (error) {
+      queue = false;
+      throw error;
+    }
     if (!lobby.open) {
       if (!match) await api('queue/cancel', {});
       return;
     }
     if (match) return finishLobby(match);
-    queue = true;
     displayLobby();
   });
   byId('cancel-wait').onclick = () => lobbyAction(async () => {
@@ -329,6 +351,7 @@ export function createPortal({ startMatch, currentMatch, submitMove, returnToGam
   };
   lobby.addEventListener('close', () => {
     clearTimeout(lobbyTimer);
+    lobbyRevision++;
     if (queue) {
       queue = false;
       api('queue/cancel', {}).catch(() => {});

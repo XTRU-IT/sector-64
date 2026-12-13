@@ -1,24 +1,9 @@
-import { assembledRobot } from './robot-art.js';
+import { colors, defaultRobot, robotParts } from './robot-config.js';
 
 const STORAGE_KEY = 'sector64.preferences';
-export const colors = {
-  red: { name: 'Красный', hex: '#ef494f' },
-  orange: { name: 'Оранжевый', hex: '#f68a34' },
-  yellow: { name: 'Жёлтый', hex: '#f8d349' },
-  green: { name: 'Зелёный', hex: '#48c477' },
-  cyan: { name: 'Голубой', hex: '#4bd9f4' },
-  blue: { name: 'Синий', hex: '#526cf1' },
-  violet: { name: 'Фиолетовый', hex: '#ab63f1' },
-  white: { name: 'Белый', hex: '#f2f5fc' },
-  black: { name: 'Чёрный', hex: '#232738' },
-};
-const standardColors = { blue: 'cyan', red: 'red' };
 const previousColors = { cobalt: 'cyan', jade: 'green', magma: 'red', amber: 'yellow', rose: 'red' };
 const fields = ['blue-desert', 'red-sand', 'yellow-desert', 'concrete'];
 const previousFields = { sector: 'concrete', slate: 'concrete', sand: 'yellow-desert' };
-const parts = ['head', 'body', 'legs'];
-const standardParts = () => ({ head: 0, body: 0, legs: 0 });
-export const defaultBotAppearance = { colors: standardColors, parts: { blue: standardParts() } };
 
 export function loadPreferences() {
   let stored;
@@ -33,12 +18,12 @@ export function loadPreferences() {
   };
   if (field === 'random' || fields.includes(field)) settings.field = field;
   else if (Object.hasOwn(previousFields, field)) settings.field = previousFields[field];
-  for (const team of Object.keys(standardColors)) {
+  for (const team of ['red', 'blue']) {
+    const { color: defaultColor, ...kit } = defaultRobot(team);
     const color = stored?.colors?.[team];
     settings.colors[team] = Object.hasOwn(colors, color) ? color
-      : Object.hasOwn(previousColors, color) ? previousColors[color] : standardColors[team];
-    const kit = standardParts();
-    for (const part of parts) {
+      : Object.hasOwn(previousColors, color) ? previousColors[color] : defaultColor;
+    for (const part of robotParts) {
       const option = stored?.parts?.[team]?.[part];
       if ([0, 1, 2].includes(option)) kit[part] = option;
     }
@@ -53,10 +38,6 @@ export function fieldForMatch(field) {
 
 export function storePreferences(settings) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch {}
-}
-
-export function robotGraphic(settings, team) {
-  return assembledRobot(team, settings.parts[team], colors[settings.colors[team]].hex);
 }
 
 const stepSound = { url: './assets/audio/step.mp3', gain: .75 };

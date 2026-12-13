@@ -106,6 +106,8 @@
             <div class="robot-preview" id="robot-preview" role="img"></div>
             <div class="builder-parts" id="builder-parts"></div>
           </div>
+          <p id="robot-save-message" role="status"></p>
+          <button id="robot-save-retry" class="button button-ghost" type="button" hidden>Повторить сохранение</button>
         </fieldset>
       </form>
     </div>
@@ -223,7 +225,7 @@
     <p id="online-message" class="dialog-notice" role="status" hidden></p>
     <div id="online-options">
       <button id="search-rival" class="button button-primary" type="button"><span data-icon="search" aria-hidden="true"></span>Найти соперника</button>
-      <button id="invite-friend" class="button button-ghost" type="button"><span data-icon="link" aria-hidden="true"></span>Пригласить друга</button>
+      <button id="invite-friend" class="button button-ghost" type="button"><span data-icon="link" aria-hidden="true"></span>Пригласить друга по ссылке</button>
     </div>
     <div id="invite-link-box" class="invite-options" hidden>
       <label for="invite-link">Приглашение в «Пирамиду»</label>

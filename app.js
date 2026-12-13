@@ -3,8 +3,9 @@ import {
   BASES, BONUSES, newGame, robotAt, SIZE, TEAMS,
 } from './rules.js';
 import { botAction } from './bot.js';
-import { colors, defaultBotAppearance, fieldForMatch, loadPreferences, playSound, robotGraphic, storePreferences, updateSound } from './preferences.js';
-import { MODULES, moduleGraphic } from './robot-art.js';
+import { fieldForMatch, loadPreferences, playSound, storePreferences, updateSound } from './preferences.js';
+import { MODULES, assembledRobot, moduleGraphic } from './robot-art.js';
+import { colors, defaultRobot } from './robot-config.js';
 import { api, createPortal, messageFor } from './online.js';
 
 const ICONS = {
@@ -64,6 +65,8 @@ let state = newGame();
 let mode;
 let activeBonus = null;
 let settingsTeam = 'red';
+let onlineDraft;
+let appearanceSaves = Promise.resolve();
 let selected = null;
 let locked = false;
 let generation = 0;
@@ -76,6 +79,7 @@ const recentPositions = [];
 let lastAction = null;
 let focusedIndex = 40;
 let networkMatch;
+let flipped = false;
 let pollTimer;
 let networkError = '';
 let clockOffset = 0;
@@ -86,29 +90,45 @@ const tokens = new Map();
 const relics = new Map();
 const baseAt = new Map(Object.entries(BASES).map(([team, cell]) => [cell, team]));
 const baseStocks = {};
-for (const [team, cell] of Object.entries(BASES)) {
+for (const team of Object.keys(BASES)) {
   const marker = document.createElement('div');
   marker.className = `base-marker ${team}`;
   marker.innerHTML = '<div class="base-pad"></div><div class="base-stock"><i></i><b>0</b></div>';
-  place(marker, cell);
   baseStocks[team] = marker;
   byId('bases').append(marker);
 }
-const homeZones = new Map(state.robots.map(robot => [robot.index, robot.team]));
 const cells = Array.from({ length: SIZE ** 2 }, (_, index) => {
   const button = document.createElement('button');
-  const light = (index % SIZE + Math.floor(index / SIZE)) % 2 === 0;
   button.type = 'button';
-  button.className = `cell${light ? ' light' : ''}`;
-  if (homeZones.has(index)) button.classList.add(`${homeZones.get(index)}-home`);
+  button.className = 'cell';
   button.dataset.index = index;
   board.append(button);
   return button;
 });
 
+function viewIndex(index) {
+  return flipped ? cells.length - 1 - index : index;
+}
+
 function place(node, index) {
-  node.style.setProperty('--x', index % SIZE);
-  node.style.setProperty('--y', Math.floor(index / SIZE));
+  const visual = viewIndex(index);
+  node.style.setProperty('--x', visual % SIZE);
+  node.style.setProperty('--y', Math.floor(visual / SIZE));
+}
+
+function orientBoard() {
+  flipped = networkMatch?.mode === 'pvp' && networkMatch.team === 'blue';
+  board.replaceChildren(...(flipped ? [...cells].reverse() : cells));
+  const columns = boardPanel.querySelectorAll('.col-labels span');
+  const rows = boardPanel.querySelectorAll('.row-labels span');
+  for (let i = 0; i < SIZE; i++) {
+    columns[i].textContent = coordinate(viewIndex(i))[0];
+    rows[i].textContent = coordinate(viewIndex(i * SIZE)).slice(1);
+  }
+  for (const [team, cell] of Object.entries(BASES)) {
+    place(baseStocks[team], cell);
+    baseStocks[team].classList.toggle('upper', viewIndex(cell) < SIZE);
+  }
 }
 
 function playerTeam() {
@@ -116,13 +136,28 @@ function playerTeam() {
 }
 
 function appearance(team) {
-  return mode === 'bot' && team === 'blue' ? defaultBotAppearance : settings;
+  if (mode === 'bot' && team === 'blue') return defaultRobot(team);
+  if (mode === 'pvp') {
+    const saved = networkMatch.appearances?.[team];
+    if (saved) return saved;
+    if (team !== networkMatch.team) return defaultRobot(team);
+  }
+  return { color: settings.colors[team], ...settings.parts[team] };
+}
+
+function teamName(team) {
+  if (mode !== 'pvp') return TEAMS[team].name;
+  return team === networkMatch.team ? networkMatch.nick ?? 'Вы' : networkMatch.opponent ?? 'Соперник';
+}
+
+function settingsKit() {
+  return mode === 'pvp' && onlineDraft ? onlineDraft : appearance(settingsTeam);
 }
 
 function renderAppearance(updatePieces = true) {
   if (updatePieces) {
     for (const robot of state.robots) {
-      tokens.get(robot.id)?.querySelector('.piece').replaceChildren(robotGraphic(appearance(robot.team), robot.team));
+      tokens.get(robot.id)?.querySelector('.piece').replaceChildren(assembledRobot(robot.team, appearance(robot.team)));
     }
   }
   renderPreview();
@@ -130,10 +165,11 @@ function renderAppearance(updatePieces = true) {
 
 function renderPreview() {
   const team = settingsTeam;
-  const { hex } = colors[settings.colors[team]];
+  const kit = settingsKit();
+  const { hex } = colors[kit.color];
   preview.className = `robot-preview ${team}`;
-  preview.setAttribute('aria-label', `Внешний вид робота отряда «${TEAMS[team].name}»`);
-  preview.replaceChildren(robotGraphic(settings, team));
+  preview.setAttribute('aria-label', `Внешний вид робота · ${teamName(team)}`);
+  preview.replaceChildren(assembledRobot(team, kit));
   const key = `${team}/${hex}`;
   if (key !== swatchPalette) {
     for (const { slot, module } of moduleSwatches) slot.replaceChildren(moduleGraphic(team, module, hex));
@@ -193,10 +229,10 @@ function renderSettings() {
   controls.music.checked = settings.music;
   controls.sounds.checked = settings.sounds;
   controls.field.value = settings.field;
-  controls.robotColor.value = settings.colors[settingsTeam];
-  byId('builder-title').textContent = `Конструктор · ${TEAMS[settingsTeam].name}`;
-  const kit = settings.parts[settingsTeam];
-  for (const [part, option] of Object.entries(kit)) controls.namedItem(part).value = option;
+  const { color, ...parts } = settingsKit();
+  controls.robotColor.value = color;
+  byId('builder-title').textContent = `Конструктор · ${teamName(settingsTeam)}`;
+  for (const [part, option] of Object.entries(parts)) controls.namedItem(part).value = option;
   renderPreview();
 }
 
@@ -232,7 +268,7 @@ function populateObjects() {
     token.dataset.id = robot.id;
     const piece = document.createElement('div');
     piece.className = 'piece';
-    piece.append(robotGraphic(appearance(robot.team), robot.team));
+    piece.append(assembledRobot(robot.team, appearance(robot.team)));
     token.append(piece);
     place(token, robot.index);
     tokens.set(robot.id, token);
@@ -278,7 +314,7 @@ function renderBonusStrips() {
   for (const [index, team] of [other(own), own].entries()) {
     const strip = bonusStrips[index];
     strip.dataset.owner = team;
-    strip.querySelector('.bonus-team').textContent = TEAMS[team].name;
+    strip.querySelector('.bonus-team').textContent = teamName(team);
     for (const item of strip.querySelectorAll('.bonus-item')) {
       const kind = item.dataset.bonus;
       const count = state.stock[team][kind];
@@ -314,8 +350,8 @@ function renderBoard() {
     cell.classList.toggle('last-to', index === lastAction?.to);
     const labels = [coordinate(index)];
     const baseTeam = baseAt.get(index);
-    if (baseTeam) labels.push(`база «${TEAMS[baseTeam].name}» · трофеев ${state.trophies[baseTeam]}`);
-    if (robot) labels.push(`${TEAMS[robot.team].name}, робот ${robot.id.split('-')[1]}`);
+    if (baseTeam) labels.push(`база «${teamName(baseTeam)}» · трофеев ${state.trophies[baseTeam]}`);
+    if (robot) labels.push(`${teamName(robot.team)}, робот ${robot.id.split('-')[1]}`);
     if (artifact) labels.push('артефакт');
     if (current) labels.push('выбран');
     if (action) labels.push(action === 'attack' ? 'атаковать' : 'переместиться');
@@ -328,7 +364,7 @@ function renderBoard() {
 function renderTurn() {
   const { turn, result } = state;
   boardPanel.dataset.team = result ? result.winner ?? 'neutral' : turn;
-  const name = TEAMS[turn].name;
+  const name = teamName(turn);
   let status = `Ход · ${name}`;
   let title = '';
   let reason = '';
@@ -350,14 +386,14 @@ function renderTurn() {
   } else if (networkMatch?.status === 'cancelled') {
     status = 'Партия закрыта';
   } else if (networkMatch?.mode === 'pvp') {
-    status = state.turn === networkMatch.team ? `Ваш ход · ${name}` : `Ход · ${networkMatch.opponent}`;
+    status = state.turn === networkMatch.team ? 'Ваш ход' : `Ход · ${name}`;
   }
   if (resultTitle.textContent !== title) resultTitle.textContent = title;
   if (resultReason.textContent !== reason) resultReason.textContent = reason;
   if (networkError) status = networkError;
   if (boardStatus.textContent !== status) boardStatus.textContent = status;
   const shot = !result && lastAction?.kind === 'attack' ? lastAction : null;
-  const report = shot ? `${TEAMS[shot.team].name} · ${shot.missed ? 'Промах' : 'Попадание'}` : '';
+  const report = shot ? `${teamName(shot.team)} · ${shot.missed ? 'Промах' : 'Попадание'}` : '';
   if (shot) shotResult.dataset.owner = shot.team;
   if (shotResult.textContent !== report) shotResult.textContent = report;
   renderBonusStrips();
@@ -399,7 +435,8 @@ function animate(event) {
 
     const beam = document.createElement('div');
     beam.className = `beam ${team}${missed ? ' miss' : ''}`;
-    const angle = to === from + 1 ? 0 : to === from - 1 ? 180 : to > from ? 90 : -90;
+    const direction = viewIndex(to) - viewIndex(from);
+    const angle = direction === 1 ? 0 : direction === -1 ? 180 : direction > 0 ? 90 : -90;
     beam.style.setProperty('--angle', `${angle}deg`);
     place(beam, from);
     effects.append(beam);
@@ -553,7 +590,7 @@ board.addEventListener('focusin', event => {
   if (!state.result) event.target.tabIndex = 0;
 });
 board.addEventListener('keydown', event => {
-  const index = Number(event.target.dataset.index);
+  const index = viewIndex(Number(event.target.dataset.index));
   if (event.key === 'Escape' && (selected || activeBonus) && !locked) {
     selected = null;
     activeBonus = null;
@@ -566,7 +603,7 @@ board.addEventListener('keydown', event => {
   if (!offset) return;
   event.preventDefault();
   if ((offset === -1 && index % SIZE === 0) || (offset === 1 && index % SIZE === SIZE - 1)) return;
-  cells[index + offset]?.focus();
+  cells[viewIndex(index + offset)]?.focus();
 });
 
 function openNew() {
@@ -585,6 +622,40 @@ byId('menu-button').addEventListener('click', () => {
   renderSettings();
   settingsDialog.showModal();
 });
+
+function saveOnlineAppearance(kit, seed = false) {
+  const game = generation;
+  const message = byId('robot-save-message');
+  const retry = byId('robot-save-retry');
+  if (!seed) {
+    message.textContent = 'Сохраняем робота…';
+    retry.hidden = true;
+  }
+  appearanceSaves = appearanceSaves.then(async () => {
+    try {
+      const { kit: saved } = await api('appearance', { kit, seed });
+      if (game !== generation) return;
+      if (onlineDraft === kit) {
+        message.textContent = '';
+      }
+      if (networkMatch.status === 'finished') {
+        syncMatch({
+          ...networkMatch,
+          appearances: { ...networkMatch.appearances, [networkMatch.team]: saved },
+        });
+      }
+    } catch (error) {
+      if (!seed && game === generation && onlineDraft === kit) {
+        message.textContent = 'Не удалось сохранить робота.';
+        retry.hidden = false;
+      }
+    }
+  });
+}
+byId('robot-save-retry').onclick = () => {
+  if (onlineDraft) saveOnlineAppearance(onlineDraft);
+};
+
 settingsForm.addEventListener('change', event => {
   const { name, value, checked } = event.target;
   const team = settingsTeam;
@@ -598,6 +669,11 @@ settingsForm.addEventListener('change', event => {
     if (name === 'sounds' && checked) {
       setTimeout(() => playSound(settings, { kind: 'move' }), 100);
     }
+  } else if (mode === 'pvp') {
+    onlineDraft = { ...settingsKit(), [name === 'robotColor' ? 'color' : name]: name === 'robotColor' ? value : Number(value) };
+    renderPreview();
+    saveOnlineAppearance(onlineDraft);
+    return;
   } else {
     if (name === 'robotColor') settings.colors[team] = value;
     else settings.parts[team][name] = Number(value);
@@ -716,8 +792,12 @@ function start(picked, position = newGame(), match = null) {
   botWorker = null;
   mode = picked;
   networkMatch = match;
+  onlineDraft = null;
+  byId('robot-save-message').textContent = '';
+  byId('robot-save-retry').hidden = true;
   networkError = '';
   state = resumePosition(position);
+  orientBoard();
   setMatchUrl(match);
   byId('close-new').hidden = false;
   newDialog.close();
@@ -726,7 +806,7 @@ function start(picked, position = newGame(), match = null) {
   recentPositions.length = 0;
   rememberPosition();
   renderAppearance(false);
-  focusedIndex = 40;
+  focusedIndex = viewIndex(40);
   locked = false;
   activeBonus = null;
   selected = null;
@@ -741,15 +821,26 @@ function start(picked, position = newGame(), match = null) {
 function syncMatch(match) {
   if (match.id !== networkMatch?.id || match.version < networkMatch.version) return;
   clockOffset = match.serverTime - Date.now();
-  if (match.version === networkMatch.version) return;
-  const animateAction = match.version === networkMatch.version + 1 && match.event && tokens.has(match.event.id);
+  const moved = match.version !== networkMatch.version;
+  const looksChanged = JSON.stringify(match.appearances) !== JSON.stringify(networkMatch.appearances);
+  if (onlineDraft && !byId('robot-save-message').textContent &&
+      JSON.stringify(onlineDraft) === JSON.stringify(match.appearances?.[match.team])) onlineDraft = null;
+  if (!moved && !looksChanged) return;
+  const animateAction = moved && match.version === networkMatch.version + 1 && match.event && tokens.has(match.event.id);
   networkMatch = match;
   networkError = '';
+  if (!moved) {
+    renderAppearance();
+    if (settingsDialog.open && !onlineDraft) renderSettings();
+    renderTurn();
+    return;
+  }
   state = match.state;
   activeBonus = selected = null;
   lastAction = match.event;
   if (animateAction) {
     animate(match.event);
+    if (looksChanged) renderAppearance();
     playSound(settings, match.event, state.result);
   } else {
     effects.replaceChildren();
@@ -758,6 +849,7 @@ function syncMatch(match) {
   renderBoard();
   renderTurn();
   renderBases();
+  if (looksChanged && settingsDialog.open && !onlineDraft) renderSettings();
 }
 
 function pollMatch() {
@@ -786,6 +878,9 @@ function pollMatch() {
 function startMatch(match) {
   clockOffset = match.serverTime - Date.now();
   start(match.mode, match.state, match);
+  if (match.mode === 'pvp' && match.status === 'active' && !match.appearances?.[match.team]) {
+    saveOnlineAppearance(appearance(match.team), true);
+  }
   pollMatch();
 }
 
@@ -827,6 +922,7 @@ byId('match-clock').onclick = () => portal.openLobby();
 setInterval(renderClock, 250);
 populateConstructor();
 populateBonusStrips();
+orientBoard();
 renderAppearance();
 populateObjects();
 renderBoard();

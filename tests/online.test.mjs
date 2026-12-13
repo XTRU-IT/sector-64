@@ -17,7 +17,7 @@ async function fixture(t) {
   t.after(async () => {
     if (app?.listening) {
       app.close();
-      await once(app, 'close');
+      await app.storageClosed;
     }
     await rm(dir, { recursive: true, force: true });
   });
@@ -146,6 +146,41 @@ test('invites, bonus timeouts, turn ownership and surrender produce one result f
   await b(path, { kind: 'surrender', version: after.version }, 409);
   assert.equal((await a('me')).player.stats.pvp.wins, 1);
   assert.equal((await b('me')).player.stats.pvp.losses, 1);
+});
+
+test('both sides see the same saved robot builds, including after reconnecting', async t => {
+  const f = await fixture(t);
+  const a = (await f.login('a', 'Игрок А')).api;
+  const b = (await f.login('b', 'Игрок Б')).api;
+  const green = { color: 'green', head: 2, body: 1, legs: 0 };
+  const violet = { color: 'violet', head: 1, body: 2, legs: 1 };
+  await a('appearance', { kit: { ...green, color: 'unknown' } }, 400);
+  await a('appearance', { kit: { ...green, legs: 3 } }, 400);
+  assert.deepEqual((await a('appearance', { kit: green, seed: true })).kit, green);
+  const { match: lobby } = await a('invite', {});
+  const { match: joined } = await b('join', { id: lobby.id });
+  assert.equal(joined.nick, 'Игрок Б');
+  assert.equal(joined.opponent, 'Игрок А');
+  assert.deepEqual(joined.appearances, { red: green, blue: null });
+  await b('appearance', { kit: violet });
+  const reconnect = (await f.login('b')).api;
+  assert.deepEqual((await reconnect('appearance', { kit: green, seed: true })).kit, violet);
+  const path = 'matches/' + lobby.id;
+  const [{ match: red }, { match: blue }] = await Promise.all([a(path), reconnect(path)]);
+  assert.deepEqual(red.appearances, { red: green, blue: violet });
+  assert.deepEqual(blue.appearances, red.appearances);
+  assert.equal(blue.version, joined.version);
+});
+
+test('cancelling search removes the player before the next search starts', async t => {
+  const f = await fixture(t);
+  const a = (await f.login('a', 'Игрок А')).api;
+  const b = (await f.login('b', 'Игрок Б')).api;
+  assert.equal((await a('queue', {})).match, null);
+  await a('queue/cancel', {});
+  assert.equal((await b('queue', {})).match, null);
+  assert.deepEqual(await a('queue'), { match: null, searching: false });
+  assert.equal((await a('queue', {})).match.opponent, 'Игрок Б');
 });
 
 test('20 players form ten distinct matches and leaderboard eligibility is scoped by mode', async t => {

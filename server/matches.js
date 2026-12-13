@@ -26,7 +26,22 @@ export function createMatches(db, now = Date.now) {
     CREATE TABLE IF NOT EXISTS queue (
       player INTEGER PRIMARY KEY REFERENCES players(id), since INTEGER NOT NULL, expires INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS robot_appearances (
+      player INTEGER PRIMARY KEY REFERENCES players(id), kit TEXT NOT NULL
+    );
   `);
+  const playerDetails = db.prepare(`
+    SELECT nick, kit FROM players LEFT JOIN robot_appearances ON robot_appearances.player = players.id
+    WHERE players.id = ?
+  `);
+
+  function setAppearance(player, kit, seed) {
+    db.prepare(`
+      INSERT INTO robot_appearances VALUES (?, ?)
+      ON CONFLICT(player) DO UPDATE SET kit = excluded.kit WHERE NOT ?
+    `).run(player, JSON.stringify(kit), Number(seed));
+    return JSON.parse(playerDetails.get(player).kit);
+  }
   const get = id => db.prepare('SELECT * FROM matches WHERE id = ?').get(id);
   const active = (player, mode) => db.prepare(`
     SELECT * FROM matches WHERE mode = ? AND status = 'active' AND (red = ? OR blue = ?) LIMIT 1
@@ -170,10 +185,16 @@ export function createMatches(db, now = Date.now) {
         : 'UPDATE matches SET blue_seen = ? WHERE id = ?';
       db.prepare(touch).run(time, match.id);
     }
-    const nick = match[other(team)] ? db.prepare('SELECT nick FROM players WHERE id = ?').get(match[other(team)]).nick : null;
+    const own = match.mode === 'pvp' ? playerDetails.get(player) : null;
+    const rival = match[other(team)] ? playerDetails.get(match[other(team)]) : null;
+    const appearances = own && {
+      [team]: own.kit ? JSON.parse(own.kit) : null,
+      [other(team)]: rival?.kit ? JSON.parse(rival.kit) : null,
+    };
     scheduleBot(match);
     return {
-      id: match.id, mode: match.mode, team, opponent: nick, status: match.status,
+      id: match.id, mode: match.mode, team, nick: own?.nick ?? null, opponent: rival?.nick ?? null,
+      appearances, status: match.status,
       state: publicPosition(JSON.parse(match.position)), version: match.version,
       deadline: match.deadline, serverTime: time, event: match.event ? JSON.parse(match.event) : null,
     };
@@ -312,7 +333,7 @@ export function createMatches(db, now = Date.now) {
       const match = get(id);
       return match && (match.red === player || match.blue === player) ? view(tick(match), player) : null;
     },
-    update, stats, leaders,
+    update, stats, leaders, setAppearance,
     close() {
       closed = true;
       clearInterval(timer);
