@@ -19,7 +19,7 @@ async function fixture(t) {
       app.close();
       await app.storageClosed;
     }
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   let time = Date.now();
   const provider = async (url, opts) => {
